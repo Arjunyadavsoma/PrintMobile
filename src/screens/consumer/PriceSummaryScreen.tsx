@@ -9,7 +9,6 @@ import {
   BlockingProgress,
   Button,
   Card,
-  Dialog,
   Divider,
   EmptyState,
   ErrorState,
@@ -37,7 +36,6 @@ export function PriceSummaryScreen({navigation, route}: Props) {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<AppError | null>(null);
   const [requesting, setRequesting] = useState(false);
-  const [checkoutNoticeVisible, setCheckoutNoticeVisible] = useState(false);
   const ready = useMemo(() => allDocumentsReady(documents), [documents]);
 
   const requestQuote = useCallback(async () => {
@@ -179,11 +177,7 @@ export function PriceSummaryScreen({navigation, route}: Props) {
             <Button label="Recalculate" variant="secondary" icon="refresh" onPress={requestQuote} loading={requesting} disabled={!ready} />
             <Button
               label="Continue to checkout"
-              onPress={() => {
-                // Checkout and payment wiring is the next phase (B8). Until
-                // then this action states exactly where the flow stands.
-                setCheckoutNoticeVisible(true);
-              }}
+              onPress={() => navigation.navigate('Checkout', {shopId})}
               disabled={phase !== 'ready' || !quote}
             />
           </View>
@@ -194,13 +188,6 @@ export function PriceSummaryScreen({navigation, route}: Props) {
           ) : null}
         </View>
       )}
-      <Dialog
-        visible={checkoutNoticeVisible}
-        title="Checkout comes next"
-        message="Checkout and payment (card handling, verification and order creation) is the next build step. Your draft and quote are kept on this screen meanwhile."
-        onClose={() => setCheckoutNoticeVisible(false)}>
-        <Button label="Got it" onPress={() => setCheckoutNoticeVisible(false)} />
-      </Dialog>
     </Screen>
   );
 }

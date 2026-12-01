@@ -75,16 +75,16 @@ Page counts are server-verified only — the client never estimates.
 
 `Quote = { id?, currency, lines: [{label, detail?, amount}], subtotal?, taxes: [...], total }`.
 
-## Orders and payments (Phase 6–7)
+## Orders and payments (Phase 6)
 
 | Endpoint | Method | Auth | Request | Response | Status |
 |---|---|---|---|---|---|
-| `/orders` | POST | user | draft order + `Idempotency-Key` | `Order` | Planned |
-| `/orders` | GET | user | `?status&cursor&limit` | `{ items: Order[], nextCursor }` | Planned |
-| `/orders/{orderId}` | GET | user | – | `Order` | Planned |
-| `/orders/{orderId}/cancel` | POST | user | – | `Order` | Planned |
-| `/payments/initiate` | POST | user | `{ orderId, method }` + `Idempotency-Key` | `PaymentIntent` | Planned |
-| `/payments/{paymentId}/verify` | GET | user | – | server-verified `Payment` | Planned |
+| `/orders` | POST | user | draft order + `Idempotency-Key` | `Order` | Contract (implemented) |
+| `/orders` | GET | user | `?status&cursor&limit` | `{ items: Order[], nextCursor }` | Contract (implemented) |
+| `/orders/{orderId}` | GET | user | – | `Order` | Contract (implemented) |
+| `/orders/{orderId}/cancel` | POST | user | `{reason?}` | `Order` | Contract (implemented) |
+| `/payments/initiate` | POST | user | `{ orderId, method }` + `Idempotency-Key` | `PaymentIntent` | Contract (implemented) |
+| `/payments/{paymentId}/verify` | GET | user | – | server-verified `PaymentVerification` | Contract (implemented) |
 
 ## Notifications (Phase 7)
 

@@ -15,6 +15,9 @@ import {DocumentUploadScreen} from '../../screens/consumer/DocumentUploadScreen'
 import {PrintConfigurationScreen} from '../../screens/consumer/PrintConfigurationScreen';
 import {DocumentPreviewScreen} from '../../screens/consumer/DocumentPreviewScreen';
 import {PriceSummaryScreen} from '../../screens/consumer/PriceSummaryScreen';
+import {CheckoutScreen} from '../../screens/consumer/CheckoutScreen';
+import {OrderConfirmationScreen} from '../../screens/consumer/OrderConfirmationScreen';
+import {OrderDetailsScreen} from '../../screens/consumer/OrderDetailsScreen';
 
 const Stack = createNativeStackNavigator<ConsumerStackParamList>();
 const Tabs = createBottomTabNavigator<ConsumerTabParamList>();
@@ -49,6 +52,9 @@ export function ConsumerStack() {
       <Stack.Screen name="PrintConfiguration" component={PrintConfigurationScreen} />
       <Stack.Screen name="DocumentPreview" component={DocumentPreviewScreen} />
       <Stack.Screen name="PriceSummary" component={PriceSummaryScreen} />
+      <Stack.Screen name="Checkout" component={CheckoutScreen} />
+      <Stack.Screen name="OrderConfirmation" component={OrderConfirmationScreen} options={{gestureEnabled: false}} />
+      <Stack.Screen name="OrderDetails" component={OrderDetailsScreen} />
     </Stack.Navigator>
   );
 }

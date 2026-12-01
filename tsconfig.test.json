@@ -24,6 +24,7 @@
     "src/stores/session.ts",
     "src/stores/discovery.ts",
     "src/stores/orderDraft.ts",
+    "src/stores/checkout.ts",
     "tests/**/*"
   ],
   "exclude": ["node_modules"]
