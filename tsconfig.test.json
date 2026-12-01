@@ -25,6 +25,7 @@
     "src/stores/discovery.ts",
     "src/stores/orderDraft.ts",
     "src/stores/checkout.ts",
+    "src/screens/consumer/useOrdersFeed.ts",
     "tests/**/*"
   ],
   "exclude": ["node_modules"]

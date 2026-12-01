@@ -4,7 +4,7 @@
  * with Phase 7 (this screen refreshes manually and on focus).
  */
 import React, {useCallback, useEffect, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
+import {AppState, StyleSheet, View} from 'react-native';
 import {
   Button,
   Card,
@@ -29,6 +29,9 @@ import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {ConsumerStackParamList} from '../../navigation/types';
 
 type Props = NativeStackScreenProps<ConsumerStackParamList, 'OrderDetails'>;
+
+/** Statuses that can still change — auto-refreshed while active. */
+const ACTIVE_STATUSES = ['pending', 'accepted', 'processing', 'ready'];
 
 const ORDER_TIMELINE_LABELS: Record<string, string> = {
   pending: 'Order placed',
@@ -83,6 +86,27 @@ export function OrderDetailsScreen({navigation, route}: Props) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Live tracking (B10): poll while the order can still change, and
+  // refresh whenever the app returns to the foreground.
+  const isActive = order !== null && ACTIVE_STATUSES.includes(order.status);
+  useEffect(() => {
+    if (!isActive) {
+      return;
+    }
+    const interval = setInterval(() => {
+      load();
+    }, 10000);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        load();
+      }
+    });
+    return () => {
+      clearInterval(interval);
+      subscription.remove();
+    };
+  }, [isActive, load]);
 
   const doCancel = async () => {
     setConfirmCancel(false);
@@ -182,8 +206,15 @@ export function OrderDetailsScreen({navigation, route}: Props) {
           />
         ) : null}
         <Text variant="caption" color="muted" style={styles.note}>
-          Status updates come from the shop's server. Pull down to refresh.
+          {isActive
+            ? 'This order updates automatically every few seconds while it is active.'
+            : 'Status updates come from the shop\'s server. Pull down to refresh.'}
         </Text>
+        <Button
+          label="Report a problem with this order"
+          variant="ghost"
+          onPress={() => navigation.navigate('Support')}
+        />
       </View>
       <ConfirmationDialog
         visible={confirmCancel}

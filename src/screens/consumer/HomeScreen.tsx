@@ -97,9 +97,9 @@ export function HomeScreen({navigation}: Props) {
           </Pressable>
         </View>
         <Pressable
-          onPress={() => navigation.navigate('AccountOverview')}
+          onPress={() => navigation.navigate('ConsumerTabs', {screen: 'Profile'})}
           accessibilityRole="button"
-          accessibilityLabel="Your account">
+          accessibilityLabel="Your profile">
           <Avatar name={user?.name ?? 'Your account'} size={40} />
         </Pressable>
       </View>

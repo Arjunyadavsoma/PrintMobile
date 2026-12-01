@@ -18,6 +18,11 @@ import {PriceSummaryScreen} from '../../screens/consumer/PriceSummaryScreen';
 import {CheckoutScreen} from '../../screens/consumer/CheckoutScreen';
 import {OrderConfirmationScreen} from '../../screens/consumer/OrderConfirmationScreen';
 import {OrderDetailsScreen} from '../../screens/consumer/OrderDetailsScreen';
+import {OrdersScreen} from '../../screens/consumer/OrdersScreen';
+import {NotificationsScreen} from '../../screens/consumer/NotificationsScreen';
+import {NotificationSettingsScreen} from '../../screens/consumer/NotificationSettingsScreen';
+import {ProfileScreen} from '../../screens/consumer/ProfileScreen';
+import {SupportScreen} from '../../screens/consumer/SupportScreen';
 
 const Stack = createNativeStackNavigator<ConsumerStackParamList>();
 const Tabs = createBottomTabNavigator<ConsumerTabParamList>();
@@ -39,6 +44,9 @@ function ConsumerTabs() {
       })}>
       <Tabs.Screen name="Home" component={HomeScreen} options={{tabBarLabel: MAIN_TAB_LABELS.Home}} />
       <Tabs.Screen name="Discover" component={DiscoverScreen} options={{tabBarLabel: MAIN_TAB_LABELS.Discover}} />
+      <Tabs.Screen name="Orders" component={OrdersScreen} options={{tabBarLabel: MAIN_TAB_LABELS.Orders}} />
+      <Tabs.Screen name="Notifications" component={NotificationsScreen} options={{tabBarLabel: MAIN_TAB_LABELS.Notifications}} />
+      <Tabs.Screen name="Profile" component={ProfileScreen} options={{tabBarLabel: MAIN_TAB_LABELS.Profile}} />
     </Tabs.Navigator>
   );
 }
@@ -55,6 +63,8 @@ export function ConsumerStack() {
       <Stack.Screen name="Checkout" component={CheckoutScreen} />
       <Stack.Screen name="OrderConfirmation" component={OrderConfirmationScreen} options={{gestureEnabled: false}} />
       <Stack.Screen name="OrderDetails" component={OrderDetailsScreen} />
+      <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
+      <Stack.Screen name="Support" component={SupportScreen} />
     </Stack.Navigator>
   );
 }

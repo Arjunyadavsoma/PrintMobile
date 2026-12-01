@@ -25,7 +25,6 @@ export type ConsumerTabParamList = {
 
 export type ConsumerStackParamList = {
   ConsumerTabs: NavigatorScreenParams<ConsumerTabParamList> | undefined;
-  Search: undefined;
   ShopDetails: {shopId: string} | undefined;
   DocumentUpload: {shopId: string} | undefined;
   PrintConfiguration: {shopId: string} | undefined;
@@ -34,9 +33,8 @@ export type ConsumerStackParamList = {
   Checkout: {shopId: string} | undefined;
   OrderConfirmation: {orderId: string} | undefined;
   OrderDetails: {orderId: string} | undefined;
-  OrderTracking: {orderId: string} | undefined;
-  Support: undefined;
   NotificationSettings: undefined;
+  Support: undefined;
 };
 
 export type MerchantStackParamList = {

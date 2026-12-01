@@ -90,10 +90,11 @@ Page counts are server-verified only — the client never estimates.
 
 | Endpoint | Method | Auth | Request | Response | Status |
 |---|---|---|---|---|---|
-| `/notifications` | GET | user | `?cursor&limit` | `{ items: Notification[], nextCursor }` | Planned |
-| `/notifications/{id}/read` | POST | user | – | `204` | Planned |
-| `/notifications/read-all` | POST | user | – | `204` | Planned |
-| `/notifications/register-device` | POST | user | `{ platform: 'android', token }` | `204` | Planned |
+| `/notifications` | GET | user | `?cursor&limit` | `{ items: Notification[], nextCursor, unreadCount }` | Contract (implemented) |
+| `/notifications/{id}/read` | POST | user | – | `204` | Contract (implemented) |
+| `/notifications/read-all` | POST | user | – | `204` | Contract (implemented) |
+| `/notifications/preferences` | GET/PATCH | user | preference object | preference object | Contract (implemented) |
+| `/notifications/register-device` | POST | user | `{ platform: 'android', token }` | `204` | Contract (implemented; delivery needs FCM credentials) |
 
 ## Merchant (Phase 8)
 
