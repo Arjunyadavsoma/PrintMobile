@@ -31,9 +31,7 @@ export type ConsumerStackParamList = {
   DocumentPreview: {slug: string; documentId: string} | undefined;
   PriceSummary: {slug: string} | undefined;
   Checkout: {slug: string} | undefined;
-  OrderConfirmation: {orderId: string} | undefined;
-  OrderDetails: {orderId: string} | undefined;
-  NotificationSettings: undefined;
+  OrderDetails: {orderToken: string} | undefined;
   Support: undefined;
 };
 
@@ -50,7 +48,6 @@ export type MerchantStackParamList = {
   MerchantShopProfile: undefined;
   MerchantPricing: undefined;
   MerchantAnalytics: undefined;
-  MerchantNotificationSettings: undefined;
   MerchantPrinters: undefined;
   MerchantPrintQueue: {deviceId: string} | undefined;
 };

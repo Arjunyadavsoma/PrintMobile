@@ -16,11 +16,9 @@ import {PrintConfigurationScreen} from '../../screens/consumer/PrintConfiguratio
 import {DocumentPreviewScreen} from '../../screens/consumer/DocumentPreviewScreen';
 import {PriceSummaryScreen} from '../../screens/consumer/PriceSummaryScreen';
 import {CheckoutScreen} from '../../screens/consumer/CheckoutScreen';
-import {OrderConfirmationScreen} from '../../screens/consumer/OrderConfirmationScreen';
 import {OrderDetailsScreen} from '../../screens/consumer/OrderDetailsScreen';
 import {OrdersScreen} from '../../screens/consumer/OrdersScreen';
 import {NotificationsScreen} from '../../screens/consumer/NotificationsScreen';
-import {NotificationSettingsScreen} from '../../screens/consumer/NotificationSettingsScreen';
 import {ProfileScreen} from '../../screens/consumer/ProfileScreen';
 import {SupportScreen} from '../../screens/consumer/SupportScreen';
 
@@ -61,9 +59,7 @@ export function ConsumerStack() {
       <Stack.Screen name="DocumentPreview" component={DocumentPreviewScreen} />
       <Stack.Screen name="PriceSummary" component={PriceSummaryScreen} />
       <Stack.Screen name="Checkout" component={CheckoutScreen} />
-      <Stack.Screen name="OrderConfirmation" component={OrderConfirmationScreen} options={{gestureEnabled: false}} />
       <Stack.Screen name="OrderDetails" component={OrderDetailsScreen} />
-      <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
       <Stack.Screen name="Support" component={SupportScreen} />
     </Stack.Navigator>
   );

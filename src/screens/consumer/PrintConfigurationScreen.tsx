@@ -1,8 +1,9 @@
 /**
- * Printing configuration (B5): per-document configuration — color mode
- * (B&W / color / mixed with a validated page-range builder), paper size,
- * sides, copies, orientation and instructions. All display counts derive
- * from the pure, unit-tested logic in `src/core/printConfig.ts`.
+ * Print configuration — the REAL spec contract (Phase 14.5/14.6):
+ * `PUT /api/v1/s/[slug]/specs` with copies, sides, pagesPerSheet,
+ * paperSize, paperType, collate, colorPages[], skipPages[]. The server
+ * returns the authoritative `pageModes` for the file. Mixed color/B&W
+ * selection maps color ranges to `colorPages` and B&W is everything else.
  */
 import React, {useMemo, useState} from 'react';
 import {FlatList, StyleSheet, View} from 'react-native';
@@ -20,90 +21,119 @@ import {
   Text,
   TextInput,
   TopAppBar,
+  useSnackbar,
   useTheme,
 } from '../../design-system';
-import {
-  classifyPages,
-  describePrintConfiguration,
-  parseRange,
-  validateRanges,
-} from '../../core/printConfig';
-import {PAPER_SIZES, PRINT_COLOR_MODES} from '../../core/types';
-import {useOrderDraftStore, allDocumentsReady} from '../../stores/orderDraft';
+import {toAppError} from '../../core/errors';
+import {parseRange, validateRanges} from '../../core/printConfig';
+import {ordersApi, SpecResult} from '../../services/api/saas/ordersApi';
+import {getServices} from '../../services/registry';
+import {useOrderDraftStore, allFilesReady} from '../../stores/orderDraft';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {ConsumerStackParamList} from '../../navigation/types';
 
 type Props = NativeStackScreenProps<ConsumerStackParamList, 'PrintConfiguration'>;
 
-type RangeKind = 'color' | 'bw';
+const PAPER_SIZES = ['a4', 'a3', 'letter', 'legal'] as const;
+const PAGES_PER_SHEET = [1, 2, 4, 6, 9] as const;
 
 export function PrintConfigurationScreen({navigation, route}: Props) {
   const theme = useTheme();
-  const shopId = route.params?.slug ?? '';
-  const documents = useOrderDraftStore(s => s.documents);
-  const updateConfiguration = useOrderDraftStore(s => s.updateConfiguration);
-  const removeDocument = useOrderDraftStore(s => s.removeDocument);
-  const [rangeDialogFor, setRangeDialogFor] = useState<{documentId: string; kind: RangeKind} | null>(null);
+  const {show: showSnackbar} = useSnackbar();
+  const slug = route.params?.slug ?? '';
+  const files = useOrderDraftStore(s => s.files);
+  const orderId = useOrderDraftStore(s => s.orderId);
+  const orderToken = useOrderDraftStore(s => s.orderToken);
+  const updateSpec = useOrderDraftStore(s => s.updateSpec);
+  const removeFile = useOrderDraftStore(s => s.removeFile);
+  const [colorDialogFor, setColorDialogFor] = useState<string | null>(null);
   const [fromText, setFromText] = useState('');
   const [toText, setToText] = useState('');
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [removalTarget, setRemovalTarget] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [specResults, setSpecResults] = useState<Record<string, SpecResult>>({});
 
-  const canContinue = useMemo(() => allDocumentsReady(documents), [documents]);
+  const canContinue = useMemo(() => allFilesReady(files), [files]);
 
-  const dialogEntry = rangeDialogFor ? documents.find(entry => entry.document.id === rangeDialogFor.documentId) : null;
-  const dialogPageCount = dialogEntry?.document.pageCount ?? null;
+  const sendSpec = async (fileId: string): Promise<boolean> => {
+    const file = files.find(candidate => candidate.fileId === fileId);
+    if (!file || !orderId || !orderToken || !file.spec) {
+      return false;
+    }
+    setSaving(fileId);
+    try {
+      const services = getServices();
+      const result = await ordersApi.putSpecs(services.api, slug, {
+        orderId,
+        orderToken,
+        fileId,
+        pageRangeText: file.spec.pageRangeText ?? '',
+        copies: file.spec.copies,
+        sides: file.spec.sides,
+        pagesPerSheet: file.spec.pagesPerSheet,
+        paperSize: file.spec.paperSize,
+        paperType: file.spec.paperType ?? 'PLAIN',
+        collate: file.spec.collate ?? true,
+        colorPages: file.spec.colorPages ?? [],
+        skipPages: file.spec.skipPages ?? [],
+      });
+      setSpecResults(prev => ({...prev, [fileId]: result}));
+      showSnackbar('Options saved for this file.', 'success');
+      return true;
+    } catch (e) {
+      showSnackbar(toAppError(e).message, 'error');
+      return false;
+    } finally {
+      setSaving(null);
+    }
+  };
 
-  const openRangeDialog = (documentId: string, kind: RangeKind) => {
+  const openColorDialog = (fileId: string) => {
     setFromText('');
     setToText('');
     setRangeError(null);
-    setRangeDialogFor({documentId, kind});
+    setColorDialogFor(fileId);
   };
 
-  const addRange = () => {
-    if (!rangeDialogFor) {
+  const addColorRange = () => {
+    if (!colorDialogFor) {
+      return;
+    }
+    const file = files.find(candidate => candidate.fileId === colorDialogFor);
+    if (!file) {
       return;
     }
     const range = parseRange(fromText, toText);
     if (range === null) {
-      setRangeError('Enter numbers where "from" is at least 1 and not above "to".');
+      setRangeError('Enter whole numbers where "from" is at least 1 and not above "to".');
       return;
     }
-    const entry = documents.find(doc => doc.document.id === rangeDialogFor.documentId);
-    if (!entry) {
+    const colorPages = [...(file.spec?.colorPages ?? [])];
+    for (let page = range.from; page <= range.to; page += 1) {
+      if (!colorPages.includes(page)) {
+        colorPages.push(page);
+      }
+    }
+    const issues = validateRanges(
+      colorPages.map(page => ({from: page, to: page})),
+      file.pageCount,
+    ).filter(issue => issue.type === 'out-of-bounds');
+    if (issues.length > 0 && file.pageCount !== null) {
+      setRangeError(issues[0]?.message ?? 'Range exceeds the page count.');
       return;
     }
-    const {document: doc, configuration} = entry;
-    const currentRanges = rangeDialogFor.kind === 'color' ? configuration.colorRanges : configuration.bwRanges;
-    const nextRanges = [...currentRanges, range];
-    const issues = validateRanges(nextRanges, doc.pageCount);
-    if (issues.length > 0) {
-      setRangeError(issues[0]?.message ?? 'Invalid range.');
-      return;
-    }
-    updateConfiguration(entry.document.id, {
-      ...(rangeDialogFor.kind === 'color' ? {colorRanges: nextRanges} : {bwRanges: nextRanges}),
-    });
-    setRangeDialogFor(null);
+    updateSpec(colorDialogFor, {colorPages});
+    setColorDialogFor(null);
   };
 
-  const removeRange = (documentId: string, kind: RangeKind, index: number) => {
-    const entry = documents.find(doc => doc.document.id === documentId);
-    if (!entry) {
-      return;
-    }
-    const ranges = kind === 'color' ? entry.configuration.colorRanges : entry.configuration.bwRanges;
-    updateConfiguration(documentId, {
-      ...(kind === 'color' ? {colorRanges: ranges.filter((_, i) => i !== index)} : {bwRanges: ranges.filter((_, i) => i !== index)}),
-    });
-  };
+  const clearColorPages = (fileId: string) => updateSpec(fileId, {colorPages: []});
 
   return (
     <Screen scroll={false}>
       <TopAppBar title="Configure printing" onBack={() => navigation.goBack()} />
       <View style={styles.body}>
-        {documents.length === 0 ? (
+        {files.length === 0 ? (
           <EmptyState
             icon="upload-file"
             title="No documents to configure"
@@ -113,194 +143,120 @@ export function PrintConfigurationScreen({navigation, route}: Props) {
           />
         ) : (
           <FlatList
-            data={documents}
-            keyExtractor={entry => entry.document.id}
+            data={files}
+            keyExtractor={file => file.fileId}
             contentContainerStyle={styles.list}
             ListFooterComponent={
               <View>
                 <Button
                   label="See price summary"
-                  onPress={() => navigation.navigate('PriceSummary', {slug: shopId})}
+                  onPress={() => navigation.navigate('PriceSummary', {slug})}
                   disabled={!canContinue}
                 />
+                {!canContinue ? (
+                  <Text variant="caption" color="muted" align="center" style={styles.hint}>
+                    Save options for every file before pricing.
+                  </Text>
+                ) : null}
               </View>
             }
             renderItem={({item}) => {
-              const {document: doc, configuration} = item;
-              const pageCount = doc.pageCount ?? 0;
-              const classification = classifyPages(configuration, pageCount);
-              const rangeIssues = configuration.colorMode === 'mixed'
-                ? [...validateRanges(configuration.colorRanges, doc.pageCount), ...validateRanges(configuration.bwRanges, doc.pageCount)]
-                : [];
-              const hasIssues = rangeIssues.length > 0;
+              const spec = item.spec;
+              const colorPages = spec?.colorPages ?? [];
+              const result = specResults[item.fileId];
+              const saved = result !== undefined;
               return (
-                <Card style={styles.docCard}>
-                  <View style={styles.docHeader}>
+                <Card style={styles.fileCard}>
+                  <View style={styles.fileHeader}>
                     <MaterialIcons name="description" size={20} color={theme.palette.inkSecondary} />
-                    <View style={styles.docHeaderText}>
+                    <View style={styles.fileHeaderText}>
                       <Text variant="subheading" numberOfLines={1}>
-                        {doc.fileName}
+                        {item.fileName}
                       </Text>
                       <Text variant="caption" color="muted">
-                        {pageCount} pages (server-verified)
+                        {item.pageCount ?? '…'} pages (server-verified)
                       </Text>
                     </View>
-                    <IconButton icon="visibility" label="Preview page plan" onPress={() => navigation.navigate('DocumentPreview', {slug: shopId, documentId: doc.id})} />
-                    <IconButton icon="close" label="Remove document" tone="danger" onPress={() => setRemovalTarget(doc.id)} />
+                    {saved ? <StatusBadge label="Options saved" tone="success" /> : null}
+                    <IconButton icon="close" label="Remove document" tone="danger" onPress={() => setRemovalTarget(item.fileId)} />
                   </View>
 
                   <Text variant="caption" weight="600" style={styles.sectionLabel}>
-                    COLOR
+                    SIDES
                   </Text>
                   <View style={styles.chipWrap}>
-                    {PRINT_COLOR_MODES.map(mode => (
+                    <SelectionChip label="Single-sided" value="SINGLE" selected={spec?.sides === 'SINGLE'} onSelect={value => updateSpec(item.fileId, {sides: value})} />
+                    <SelectionChip label="Double-sided" value="DOUBLE" selected={spec?.sides === 'DOUBLE'} onSelect={value => updateSpec(item.fileId, {sides: value})} />
+                  </View>
+
+                  <Text variant="caption" weight="600" style={styles.sectionLabel}>
+                    PAGES PER SHEET
+                  </Text>
+                  <View style={styles.chipWrap}>
+                    {PAGES_PER_SHEET.map(count => (
                       <SelectionChip
-                        key={mode}
-                        label={mode === 'bw' ? 'Black & white' : mode === 'color' ? 'Full color' : 'Mixed (per page)'}
-                        value={mode}
-                        selected={configuration.colorMode === mode}
-                        onSelect={selected =>
-                          updateConfiguration(doc.id, {
-                            colorMode: selected,
-                            ...(selected !== 'mixed' ? {colorRanges: [], bwRanges: []} : null),
-                          })
-                        }
+                        key={count}
+                        label={`${count}×`}
+                        value={String(count) as `${number}`}
+                        selected={spec?.pagesPerSheet === count}
+                        onSelect={() => updateSpec(item.fileId, {pagesPerSheet: count})}
                       />
                     ))}
                   </View>
-
-                  {configuration.colorMode === 'mixed' ? (
-                    <View style={styles.mixedSection}>
-                      {(['color', 'bw'] as const).map(kind => {
-                        const ranges = kind === 'color' ? configuration.colorRanges : configuration.bwRanges;
-                        return (
-                          <View key={kind} style={styles.rangeGroup}>
-                            <View style={styles.rangeGroupHeader}>
-                              <Text variant="caption" weight="600">
-                                {kind === 'color' ? 'Color pages' : 'Black & white pages'}
-                              </Text>
-                              <Button
-                                label="Add range"
-                                variant="ghost"
-                                onPress={() => openRangeDialog(doc.id, kind)}
-                                block={false}
-                                style={styles.addRangeButton}
-                              />
-                            </View>
-                            {ranges.length === 0 ? (
-                              <Text variant="caption" color="muted">
-                                {kind === 'color' ? 'No color ranges — pages not listed stay black & white.' : 'No B&W ranges needed — unlisted pages print black & white.'}
-                              </Text>
-                            ) : (
-                              <View style={styles.chipWrap}>
-                                {ranges.map((range, index) => (
-                                  <View key={`${range.from}-${range.to}`} style={[styles.rangeChip, {borderColor: theme.palette.borderStrong}]}>
-                                    <Text variant="caption">Pages {range.from}–{range.to}</Text>
-                                    <MaterialIcons name="close" size={14} color={theme.palette.semantic.danger} onPress={() => removeRange(doc.id, kind, index)} />
-                                  </View>
-                                ))}
-                              </View>
-                            )}
-                          </View>
-                        );
-                      })}
-                      {hasIssues ? (
-                        <Text variant="caption" style={{color: theme.palette.semantic.danger}}>
-                          {rangeIssues[0]?.message}
-                        </Text>
-                      ) : null}
-                      <View style={styles.summaryRow}>
-                        <StatusBadge label={`${classification.colorPages} color`} tone="info" />
-                        <StatusBadge label={`${classification.bwPages} B&W`} tone="neutral" />
-                        <Text variant="caption" color="muted" style={styles.summaryText}>
-                          {describePrintConfiguration(configuration)}
-                        </Text>
-                      </View>
-                    </View>
-                  ) : null}
 
                   <Text variant="caption" weight="600" style={styles.sectionLabel}>
                     PAPER SIZE
                   </Text>
                   <View style={styles.chipWrap}>
                     {PAPER_SIZES.map(size => (
-                      <SelectionChip
-                        key={size}
-                        label={size.toUpperCase()}
-                        value={size}
-                        selected={configuration.paperSize === size}
-                        onSelect={selected => updateConfiguration(doc.id, {paperSize: selected})}
-                      />
+                      <SelectionChip key={size} label={size.toUpperCase()} value={size} selected={spec?.paperSize === size} onSelect={value => updateSpec(item.fileId, {paperSize: value})} />
                     ))}
-                  </View>
-
-                  <View style={styles.twoColumns}>
-                    <View style={styles.column}>
-                      <Text variant="caption" weight="600" style={styles.sectionLabel}>
-                        SIDES
-                      </Text>
-                      <View style={styles.chipWrap}>
-                        <SelectionChip
-                          label="Single-sided"
-                          value="single"
-                          selected={configuration.sides === 'single'}
-                          onSelect={() => updateConfiguration(doc.id, {sides: 'single'})}
-                        />
-                        <SelectionChip
-                          label="Double-sided"
-                          value="double"
-                          selected={configuration.sides === 'double'}
-                          onSelect={() => updateConfiguration(doc.id, {sides: 'double'})}
-                        />
-                      </View>
-                    </View>
-                    <View style={styles.column}>
-                      <Text variant="caption" weight="600" style={styles.sectionLabel}>
-                        ORIENTATION
-                      </Text>
-                      <View style={styles.chipWrap}>
-                        <SelectionChip
-                          label="Portrait"
-                          value="portrait"
-                          selected={configuration.orientation === 'portrait'}
-                          onSelect={() => updateConfiguration(doc.id, {orientation: 'portrait'})}
-                        />
-                        <SelectionChip
-                          label="Landscape"
-                          value="landscape"
-                          selected={configuration.orientation === 'landscape'}
-                          onSelect={() => updateConfiguration(doc.id, {orientation: 'landscape'})}
-                        />
-                      </View>
-                    </View>
                   </View>
 
                   <Text variant="caption" weight="600" style={styles.sectionLabel}>
                     COPIES
                   </Text>
                   <View style={styles.copiesRow}>
-                    <IconButton
-                      icon="remove"
-                      label="One fewer copy"
-                      onPress={() => updateConfiguration(doc.id, {copies: Math.max(1, configuration.copies - 1)})}
-                    />
+                    <IconButton icon="remove" label="One fewer copy" onPress={() => updateSpec(item.fileId, {copies: Math.max(1, (spec?.copies ?? 1) - 1)})} />
                     <Text variant="subheading" style={styles.copiesValue}>
-                      {configuration.copies}
+                      {spec?.copies ?? 1}
                     </Text>
-                    <IconButton
-                      icon="add"
-                      label="One more copy"
-                      onPress={() => updateConfiguration(doc.id, {copies: Math.min(99, configuration.copies + 1)})}
-                    />
+                    <IconButton icon="add" label="One more copy" onPress={() => updateSpec(item.fileId, {copies: Math.min(100, (spec?.copies ?? 1) + 1)})} />
                   </View>
 
+                  <Text variant="caption" weight="600" style={styles.sectionLabel}>
+                    COLOR PAGES (mixed printing)
+                  </Text>
+                  <View style={styles.chipWrap}>
+                    <Button label="Add range" variant="secondary" onPress={() => openColorDialog(item.fileId)} block={false} />
+                    {colorPages.length > 0 ? (
+                      <Button label="Clear color pages" variant="ghost" onPress={() => clearColorPages(item.fileId)} block={false} />
+                    ) : null}
+                  </View>
+                  {colorPages.length > 0 ? (
+                <Text variant="caption" color="secondary" style={styles.colorSummary}>
+                  Color: {colorPages.length} of {item.pageCount ?? '?'} pages. All other pages print black & white.
+                </Text>
+              ) : (
+                <Text variant="caption" color="muted" style={styles.colorSummary}>
+                  All pages black & white.
+                </Text>
+              )}
+              {result ? (
+                <View style={styles.pageModes}>
+                  <Text variant="caption" color="muted">
+                    Server-verified page modes: {result.pageModes.filter(mode => mode.mode === 'color').length} color,{' '}
+                    {result.pageModes.filter(mode => mode.mode === 'bw').length} B&W,{' '}
+                    {result.pageModes.filter(mode => mode.mode === 'skip').length} skipped.
+                  </Text>
+                </View>
+              ) : null}
+
                   <Divider />
-                  <TextInput
-                    label="Instructions for the shop (optional)"
-                    value={configuration.instructions}
-                    onChangeText={text => updateConfiguration(doc.id, {instructions: text})}
-                    placeholder="e.g. staple each copy"
-                    multiline
+                  <Button
+                    label={saved ? 'Re-save options' : 'Save options'}
+                    onPress={() => sendSpec(item.fileId)}
+                    loading={saving === item.fileId}
                   />
                 </Card>
               );
@@ -309,29 +265,20 @@ export function PrintConfigurationScreen({navigation, route}: Props) {
         )}
       </View>
 
-      {rangeDialogFor ? (
-        <View style={StyleSheet.absoluteFill} pointerEvents="box-none" />
-      ) : null}
-      {/* Range builder as an inline dialog */}
-      {rangeDialogFor ? (
+      {colorDialogFor !== null ? (
         <Card style={styles.rangeDialogCard} elevation="high">
-          <Text variant="heading">{rangeDialogFor.kind === 'color' ? 'Add color pages' : 'Add B&W pages'}</Text>
+          <Text variant="heading">Add color pages</Text>
           <View style={styles.rangeInputs}>
             <View style={styles.rangeInput}>
               <TextInput label="From page" value={fromText} onChangeText={text => {setFromText(text); setRangeError(null);}} keyboardType="number-pad" placeholder="1" />
             </View>
             <View style={styles.rangeInput}>
-              <TextInput label="To page" value={toText} onChangeText={text => {setToText(text); setRangeError(null);}} keyboardType="number-pad" placeholder={dialogPageCount !== null ? String(dialogPageCount) : '10'} error={rangeError} />
+              <TextInput label="To page" value={toText} onChangeText={text => {setToText(text); setRangeError(null);}} keyboardType="number-pad" placeholder={String(files.find(f => f.fileId === colorDialogFor)?.pageCount ?? 10)} error={rangeError} />
             </View>
           </View>
-          {rangeError ? (
-            <Text variant="caption" style={{color: theme.palette.semantic.danger}}>
-              {rangeError}
-            </Text>
-          ) : null}
           <View style={styles.rangeDialogActions}>
-            <Button label="Cancel" variant="secondary" onPress={() => setRangeDialogFor(null)} style={{flex: 1}} />
-            <Button label="Add" onPress={addRange} style={{flex: 1}} />
+            <Button label="Cancel" variant="secondary" onPress={() => setColorDialogFor(null)} style={{flex: 1}} />
+            <Button label="Add" onPress={addColorRange} style={{flex: 1}} />
           </View>
         </Card>
       ) : null}
@@ -339,12 +286,12 @@ export function PrintConfigurationScreen({navigation, route}: Props) {
       <ConfirmationDialog
         visible={removalTarget !== null}
         title="Remove document?"
-        message="This document and its configuration will be removed from your order draft."
+        message="This document will be removed from your order draft."
         confirmLabel="Remove"
         destructive
         onConfirm={() => {
           if (removalTarget) {
-            removeDocument(removalTarget);
+            removeFile(removalTarget);
           }
           setRemovalTarget(null);
         }}
@@ -363,15 +310,15 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingBottom: 24,
   },
-  docCard: {
+  fileCard: {
     marginBottom: 16,
   },
-  docHeader: {
+  fileHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  docHeaderText: {
+  fileHeaderText: {
     flex: 1,
   },
   sectionLabel: {
@@ -383,47 +330,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-  },
-  mixedSection: {
-    marginTop: 8,
-  },
-  rangeGroup: {
-    marginTop: 8,
-  },
-  rangeGroupHeader: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  addRangeButton: {
-    minHeight: 40,
-  },
-  rangeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: 1,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
-    marginTop: 12,
-  },
-  summaryText: {
-    flex: 1,
-    minWidth: 120,
-  },
-  twoColumns: {
-    flexDirection: 'row',
-    gap: 16,
-  },
-  column: {
-    flex: 1,
   },
   copiesRow: {
     flexDirection: 'row',
@@ -435,13 +342,18 @@ const styles = StyleSheet.create({
     minWidth: 40,
     textAlign: 'center',
   },
+  colorSummary: {
+    marginTop: 8,
+  },
+  pageModes: {
+    marginTop: 8,
+  },
   rangeDialogCard: {
     position: 'absolute',
     alignSelf: 'center',
     width: '92%',
     maxWidth: 420,
     top: '30%',
-    borderColor: 'transparent',
   },
   rangeInputs: {
     flexDirection: 'row',
@@ -455,5 +367,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     marginTop: 8,
+  },
+  hint: {
+    marginTop: 8,
+  },
+  debugHidden: {
+    display: 'none',
   },
 });

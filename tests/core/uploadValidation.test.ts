@@ -1,22 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MAX_UPLOAD_BYTES, validateUploadFile} from '../../src/core/uploadValidation';
+import {MAX_FILE_BYTES, MAX_ORDER_BYTES, exceedsOrderBudget, validateUploadFile} from '../../src/core/uploadValidation';
 
-test('validateUploadFile accepts supported types within limits', () => {
-  assert.equal(validateUploadFile('thesis.pdf', 1024, 'application/pdf'), null);
-  assert.equal(validateUploadFile('scan.JPG', 1024, 'image/jpeg'), null);
-  assert.equal(validateUploadFile('photo.png', 5 * 1024 * 1024, 'image/png'), null);
+test('validateUploadFile accepts the REAL SaaS file types', () => {
+  for (const name of ['thesis.pdf', 'scan.JPG', 'photo.png', 'shot.webp', 'pic.heic', 'report.docx', 'old.doc', 'deck.pptx', 'sheet.xlsx']) {
+    assert.equal(validateUploadFile(name, 1024), null, name);
+  }
 });
 
-test('validateUploadFile rejects unsupported extensions', () => {
-  assert.match(validateUploadFile('doc.docx', 1024, 'application/msword') ?? '', /only PDF, JPG and PNG/);
-  assert.match(validateUploadFile('virus.exe', 10, 'application/x-msdownload') ?? '', /only PDF, JPG and PNG/);
+test('validateUploadFile rejects unsupported extensions with the real list', () => {
+  assert.match(validateUploadFile('doc.exe', 1024) ?? '', /supported types/);
+  assert.match(validateUploadFile('archive.zip', 1024) ?? '', /supported types/);
 });
 
-test('validateUploadFile rejects files over the limit', () => {
-  assert.match(validateUploadFile('big.pdf', MAX_UPLOAD_BYTES + 1, 'application/pdf') ?? '', /25 MB/);
+test('validateUploadFile enforces the real 50 MB per-file limit', () => {
+  assert.equal(validateUploadFile('ok.pdf', MAX_FILE_BYTES), null);
+  assert.match(validateUploadFile('big.pdf', MAX_FILE_BYTES + 1) ?? '', /50 MB/);
 });
 
 test('validateUploadFile rejects empty files', () => {
-  assert.match(validateUploadFile('empty.pdf', 0, 'application/pdf') ?? '', /empty/);
+  assert.match(validateUploadFile('empty.pdf', 0) ?? '', /empty/);
+});
+
+test('exceedsOrderBudget guards the real 200 MB order limit', () => {
+  assert.equal(exceedsOrderBudget(0, MAX_ORDER_BYTES), false);
+  assert.equal(exceedsOrderBudget(1, MAX_ORDER_BYTES), true);
+  assert.equal(exceedsOrderBudget(MAX_ORDER_BYTES - 1000, 2000), true);
 });

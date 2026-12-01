@@ -1,91 +1,67 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {allDocumentsReady, anyDocumentPending, useOrderDraftStore} from '../../src/stores/orderDraft';
-import {DocumentRecord} from '../../src/services/api/documents';
-import {DEFAULT_PRINT_CONFIGURATION} from '../../src/core/printConfig';
+import {allFilesReady, anyFilePending, useOrderDraftStore, DraftFile} from '../../src/stores/orderDraft';
 
-function doc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
-  return {
-    id: overrides.id ?? 'doc-1',
-    fileName: overrides.fileName ?? 'thesis.pdf',
-    sizeBytes: 1024,
-    mimeType: 'application/pdf',
-    status: overrides.status ?? 'ready',
-    pageCount: overrides.pageCount ?? 40,
-    uploadedAt: '2026-12-01T00:00:00Z',
-    ...overrides,
-  };
+function file(overrides: Omit<DraftFile, 'spec'>): DraftFile {
+  return {...overrides, spec: null};
 }
 
-function resetStore() {
+function reset() {
   useOrderDraftStore.getState().reset();
 }
 
-test('setShop resets the draft when the shop changes, keeps it when unchanged', () => {
-  resetStore();
-  useOrderDraftStore.getState().setShop('shop-1');
-  useOrderDraftStore.getState().addDocument(doc());
-  useOrderDraftStore.getState().setShop('shop-1');
-  assert.equal(useOrderDraftStore.getState().documents.length, 1, 'same shop keeps documents');
-  useOrderDraftStore.getState().setShop('shop-2');
-  assert.equal(useOrderDraftStore.getState().documents.length, 0, 'new shop clears documents');
+test('setSlug resets the draft when the shop changes, keeps it when unchanged', () => {
+  reset();
+  useOrderDraftStore.getState().setSlug('campus-print');
+  useOrderDraftStore.getState().addFile(file({fileId: 'f1', fileName: 'thesis.pdf', sizeBytes: 1024, status: 'ready', uploadProgress: null, failReason: null, pageCount: 40, localUri: null, mimeType: 'application/pdf'}));
+  useOrderDraftStore.getState().setSlug('campus-print');
+  assert.equal(useOrderDraftStore.getState().files.length, 1, 'same slug keeps files');
+  useOrderDraftStore.getState().setSlug('other-shop');
+  assert.equal(useOrderDraftStore.getState().files.length, 0, 'new slug clears files');
 });
 
-test('addDocument attaches default configuration; updateConfiguration patches it', () => {
-  resetStore();
-  useOrderDraftStore.getState().addDocument(doc());
-  const entry = useOrderDraftStore.getState().documents[0];
-  assert.ok(entry);
-  assert.deepEqual(entry.configuration, DEFAULT_PRINT_CONFIGURATION);
-  useOrderDraftStore.getState().updateConfiguration('doc-1', {copies: 4, colorMode: 'color'});
-  const updated = useOrderDraftStore.getState().documents[0];
-  assert.ok(updated);
-  assert.equal(updated.configuration.copies, 4);
-  assert.equal(updated.configuration.colorMode, 'color');
-  assert.equal(updated.configuration.paperSize, 'a4', 'unpatched fields keep defaults');
+test('attachInit binds the server-created draft order identity', () => {
+  reset();
+  useOrderDraftStore.getState().setSlug('campus-print');
+  useOrderDraftStore.getState().attachInit('order-1', 'a'.repeat(32));
+  assert.equal(useOrderDraftStore.getState().orderId, 'order-1');
+  assert.equal(useOrderDraftStore.getState().orderToken, 'a'.repeat(32));
 });
 
-test('replaceDocument swaps the server record (processing → ready)', () => {
-  resetStore();
-  useOrderDraftStore.getState().addDocument(doc({status: 'processing', pageCount: null}));
-  useOrderDraftStore.getState().replaceDocument(doc({status: 'ready', pageCount: 120}));
-  const entry = useOrderDraftStore.getState().documents[0];
-  assert.ok(entry);
-  assert.equal(entry.document.status, 'ready');
-  assert.equal(entry.document.pageCount, 120);
+test('updateFile and updateSpec patch per-file state', () => {
+  reset();
+  useOrderDraftStore.getState().setSlug('s');
+  useOrderDraftStore.getState().addFile(file({fileId: 'f1', fileName: 'a.pdf', sizeBytes: 10, status: 'uploading', uploadProgress: 0.5, failReason: null, pageCount: null, localUri: 'file://a', mimeType: 'application/pdf'}));
+  useOrderDraftStore.getState().updateFile('f1', {status: 'ready', pageCount: 12});
+  assert.equal(useOrderDraftStore.getState().files[0]?.status, 'ready');
+  useOrderDraftStore.getState().updateSpec('f1', {copies: 3, sides: 'DOUBLE'});
+  const spec = useOrderDraftStore.getState().files[0]?.spec;
+  assert.equal(spec?.copies, 3);
+  assert.equal(spec?.sides, 'DOUBLE');
+  assert.equal(spec?.paperSize, 'a4', 'spec defaults hold for unpatched fields');
 });
 
-test('upload progress and errors are tracked per document', () => {
-  resetStore();
-  useOrderDraftStore.getState().addDocument(doc());
-  useOrderDraftStore.getState().setUploadProgress('doc-1', 0.5);
-  assert.equal(useOrderDraftStore.getState().documents[0]?.uploadProgress, 0.5);
-  useOrderDraftStore.getState().setUploadError('doc-1', 'Network failed');
-  assert.equal(useOrderDraftStore.getState().documents[0]?.uploadError, 'Network failed');
-  assert.equal(useOrderDraftStore.getState().documents[0]?.uploadProgress, null);
-  useOrderDraftStore.getState().setUploadProgress('doc-1', null);
-  assert.equal(anyDocumentPending(useOrderDraftStore.getState().documents), false);
+test('allFilesReady requires server-verified page counts on every file', () => {
+  reset();
+  assert.equal(allFilesReady([]), false);
+  useOrderDraftStore.getState().setSlug('s');
+  useOrderDraftStore.getState().addFile(file({fileId: 'f1', fileName: 'a.pdf', sizeBytes: 10, status: 'ready', uploadProgress: null, failReason: null, pageCount: 20, localUri: null, mimeType: 'application/pdf'}));
+  assert.equal(allFilesReady(useOrderDraftStore.getState().files), true);
+  useOrderDraftStore.getState().addFile(file({fileId: 'f2', fileName: 'b.pdf', sizeBytes: 10, status: 'needs_review', uploadProgress: null, failReason: null, pageCount: null, localUri: null, mimeType: 'application/pdf'}));
+  assert.equal(allFilesReady(useOrderDraftStore.getState().files), false, 'null page count blocks pricing');
+  assert.equal(anyFilePending(useOrderDraftStore.getState().files), false);
+  useOrderDraftStore.getState().updateFile('f2', {status: 'uploading', uploadProgress: 0.1});
+  assert.equal(anyFilePending(useOrderDraftStore.getState().files), true);
 });
 
-test('allDocumentsReady requires every document ready with a page count', () => {
-  resetStore();
-  assert.equal(allDocumentsReady([]), false, 'empty draft is not ready');
-  useOrderDraftStore.getState().addDocument(doc());
-  assert.equal(allDocumentsReady(useOrderDraftStore.getState().documents), true);
-  useOrderDraftStore.getState().addDocument(doc({id: 'doc-2', status: 'processing', pageCount: null}));
-  assert.equal(allDocumentsReady(useOrderDraftStore.getState().documents), false);
-  assert.equal(anyDocumentPending(useOrderDraftStore.getState().documents), true);
-  useOrderDraftStore.getState().removeDocument('doc-2');
-  assert.equal(allDocumentsReady(useOrderDraftStore.getState().documents), true);
-});
-
-test('removeDocument deletes the entry', () => {
-  resetStore();
-  useOrderDraftStore.getState().addDocument(doc({id: 'a'}));
-  useOrderDraftStore.getState().addDocument(doc({id: 'b'}));
-  useOrderDraftStore.getState().removeDocument('a');
+test('removeFile deletes the entry', () => {
+  reset();
+  useOrderDraftStore.getState().setSlug('s');
+  useOrderDraftStore.getState().addFile(file({fileId: 'a', fileName: 'a.pdf', sizeBytes: 1, status: 'ready', uploadProgress: null, failReason: null, pageCount: 1, localUri: null, mimeType: 'application/pdf'}));
+  useOrderDraftStore.getState().addFile(file({fileId: 'b', fileName: 'b.pdf', sizeBytes: 1, status: 'ready', uploadProgress: null, failReason: null, pageCount: 1, localUri: null, mimeType: 'application/pdf'}));
+  useOrderDraftStore.getState().removeFile('a');
   assert.deepEqual(
-    useOrderDraftStore.getState().documents.map(entry => entry.document.id),
+    useOrderDraftStore.getState().files.map(entry => entry.fileId),
     ['b'],
   );
 });

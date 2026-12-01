@@ -1,12 +1,12 @@
 /**
- * Price summary (B7): server-authoritative quote — every line, tax and
- * total comes from the backend pricing endpoint. The client recomputes
- * nothing and never trusts stale totals.
+ * Price summary — the REAL server-authoritative quote (Phase 14.5):
+ * `POST /api/v1/s/[slug]/quote` (stateless, no quote id) with pageModes
+ * built from the saved spec. Every amount is integer paise from the
+ * server; the client computes nothing.
  */
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
 import {
-  BlockingProgress,
   Button,
   Card,
   Divider,
@@ -17,12 +17,11 @@ import {
   TopAppBar,
   useTheme,
 } from '../../design-system';
-import {AppError, toAppError} from '../../core/errors';
-import {classifyPages, describePrintConfiguration} from '../../core/printConfig';
-import {pricingApi, Quote} from '../../services/api/pricing';
+import {toAppError} from '../../core/errors';
+import {formatPaiseAsINR} from '../../services/api/saas/types';
+import {ordersApi, Quote} from '../../services/api/saas/ordersApi';
 import {getServices} from '../../services/registry';
-import {isServicesRegistered} from '../../services/registry';
-import {useOrderDraftStore, allDocumentsReady} from '../../stores/orderDraft';
+import {useOrderDraftStore, allFilesReady} from '../../stores/orderDraft';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {ConsumerStackParamList} from '../../navigation/types';
 
@@ -30,13 +29,14 @@ type Props = NativeStackScreenProps<ConsumerStackParamList, 'PriceSummary'>;
 
 export function PriceSummaryScreen({navigation, route}: Props) {
   const theme = useTheme();
-  const shopId = route.params?.slug ?? '';
-  const documents = useOrderDraftStore(s => s.documents);
+  const slug = route.params?.slug ?? '';
+  const files = useOrderDraftStore(s => s.files);
+  const orderId = useOrderDraftStore(s => s.orderId);
+  const orderToken = useOrderDraftStore(s => s.orderToken);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [error, setError] = useState<AppError | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
-  const ready = useMemo(() => allDocumentsReady(documents), [documents]);
 
   const requestQuote = useCallback(async () => {
     setRequesting(true);
@@ -44,148 +44,151 @@ export function PriceSummaryScreen({navigation, route}: Props) {
     setError(null);
     try {
       const services = getServices();
-      const result = await pricingApi.requestQuote(services.api, {
-        shopId,
-        items: documents.map(entry => ({
-          documentId: entry.document.id,
-          colorMode: entry.configuration.colorMode,
-          colorRanges: entry.configuration.colorRanges,
-          bwRanges: entry.configuration.bwRanges,
-          paperSize: entry.configuration.paperSize,
-          sides: entry.configuration.sides,
-          copies: entry.configuration.copies,
-          orientation: entry.configuration.orientation,
-          pageRange: entry.configuration.pageRange,
-          instructions: entry.configuration.instructions === '' ? undefined : entry.configuration.instructions,
-        })),
+      const result = await ordersApi.requestQuote(services.api, slug, {
+        files: files.map(file => {
+          const spec = file.spec;
+          const pageCount = file.pageCount ?? 0;
+          const colorPages = spec?.colorPages ?? [];
+          const skipPages = spec?.skipPages ?? [];
+          const pageModes = Array.from({length: pageCount}, (_, index) => {
+            const page = index + 1;
+            const mode: 'color' | 'bw' | 'skip' = colorPages.includes(page) ? 'color' : skipPages.includes(page) ? 'skip' : 'bw';
+            return {page, mode};
+          });
+          return {
+            fileId: file.fileId,
+            spec: {
+              pageModes,
+              copies: spec?.copies ?? 1,
+              sides: spec?.sides ?? 'SINGLE',
+              pagesPerSheet: spec?.pagesPerSheet ?? 1,
+              paperSize: spec?.paperSize ?? 'a4',
+              paperType: spec?.paperType ?? 'PLAIN',
+              collate: spec?.collate ?? true,
+            },
+          };
+        }),
       });
       setQuote(result);
       setPhase('ready');
     } catch (e) {
-      setError(toAppError(e));
+      setError(toAppError(e).message);
       setPhase('error');
     } finally {
       setRequesting(false);
     }
-  }, [documents, shopId]);
+  }, [files, slug]);
 
   useEffect(() => {
-    if (ready) {
+    if (allFilesReady(files) && orderId && orderToken) {
       requestQuote();
-    } else {
-      setPhase('error');
-      setError(new AppError('validation', 'All documents need a verified page count before pricing.'));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready]);
+  }, [allFilesReady(files), orderId, orderToken]);
 
   return (
     <Screen>
       <TopAppBar title="Price summary" onBack={() => navigation.goBack()} />
-      {documents.length === 0 ? (
+      {files.length === 0 ? (
         <EmptyState
           icon="receipt-long"
           title="Nothing to price"
           message="Add at least one document with a verified page count first."
           actionLabel="Back to upload"
-          onAction={() => navigation.navigate('DocumentUpload', {slug: shopId})}
+          onAction={() => navigation.navigate('DocumentUpload', {slug})}
         />
       ) : (
         <View>
           <Text variant="subheading" style={styles.sectionTitle}>
             Your documents
           </Text>
-          {documents.map(entry => {
-            const classification = classifyPages(entry.configuration, entry.document.pageCount ?? 0);
-            return (
-              <Card key={entry.document.id} elevation="none" style={styles.docCard}>
-                <Text variant="body" numberOfLines={1}>
-                  {entry.document.fileName}
-                </Text>
-                <Text variant="caption" color="muted">
-                  {describePrintConfiguration(entry.configuration)}
-                </Text>
-                <View style={styles.classificationRow}>
-                  <Text variant="caption" color="secondary">
-                    {classification.totalPages} pages total
-                  </Text>
-                  {entry.configuration.colorMode !== 'bw' ? (
-                    <Text variant="caption" color="secondary">
-                      · {classification.colorPages} in color
-                    </Text>
-                  ) : null}
-                  {entry.configuration.instructions !== '' ? (
-                    <Text variant="caption" color="muted" numberOfLines={1}>
-                      · “{entry.configuration.instructions}”
-                    </Text>
-                  ) : null}
-                </View>
-              </Card>
-            );
-          })}
+          {files.map(file => (
+            <Card key={file.fileId} elevation="none" style={styles.docCard}>
+              <Text variant="body" numberOfLines={1}>
+                {file.fileName}
+              </Text>
+              <Text variant="caption" color="muted">
+                {file.pageCount ?? '…'} pages · {file.spec?.copies ?? 1} cop
+                {(file.spec?.copies ?? 1) === 1 ? 'y' : 'ies'} ·{' '}
+                {(file.spec?.paperSize ?? 'a4').toUpperCase()} · {file.spec?.sides === 'DOUBLE' ? 'double-sided' : 'single-sided'}
+                {file.spec?.colorPages?.length ? ` · ${file.spec.colorPages.length} color pages` : ' · all B&W'}
+              </Text>
+            </Card>
+          ))}
           <Divider />
           <Text variant="subheading" style={styles.sectionTitle}>
             Quote from the shop's server
           </Text>
-          {phase === 'loading' && !quote ? (
-            <View style={styles.loadingWrap}>
-              <BlockingProgress label="Calculating the exact price with the shop's server…" />
-            </View>
-          ) : phase === 'error' ? (
-            <ErrorState message={error?.message ?? 'Could not get a quote.'} retryable onRetry={requestQuote} />
+          {phase === 'error' ? (
+            <ErrorState message={error ?? 'Could not get a quote.'} retryable onRetry={requestQuote} />
           ) : quote ? (
             <Card>
               {quote.lines.map((line, index) => (
-                <View key={`${line.label}-${index}`} style={styles.lineRow}>
+                <View key={`${line.paperSize}-${line.colorMode}-${index}`} style={styles.lineRow}>
                   <View style={styles.lineText}>
-                    <Text variant="body">{line.label}</Text>
-                    {line.detail ? (
+                    <Text variant="body">
+                      {line.pages} × {line.paperSize.toUpperCase()} {line.colorMode === 'COLOR' ? 'color' : 'B&W'} ·{' '}
+                      {line.copies} cop{line.copies === 1 ? 'y' : 'ies'}
+                    </Text>
+                    {line.perPagePaise !== null ? (
                       <Text variant="caption" color="muted">
-                        {line.detail}
+                        {formatPaiseAsINR(line.perPagePaise)}/page
                       </Text>
                     ) : null}
                   </View>
                   <Text variant="body" weight="600">
-                    {line.amount}
+                    {line.linePaise !== null ? formatPaiseAsINR(line.linePaise) : '—'}
                   </Text>
                 </View>
               ))}
-              {quote.taxes.length > 0 ? <Divider /> : null}
-              {quote.taxes.map((tax, index) => (
-                <View key={`tax-${tax.label}-${index}`} style={styles.lineRow}>
+              {quote.addonsDetail.length > 0 ? <Divider /> : null}
+              {quote.addonsDetail.map(addon => (
+                <View key={addon.label} style={styles.lineRow}>
                   <Text variant="caption" color="secondary">
-                    {tax.label}
+                    {addon.label} × {addon.quantity}
                   </Text>
                   <Text variant="caption" color="secondary">
-                    {tax.amount}
+                    {formatPaiseAsINR(addon.linePaise)}
                   </Text>
                 </View>
               ))}
               <Divider />
               <View style={styles.totalRow}>
-                <Text variant="subheading">Total ({quote.currency || 'amount'})</Text>
+                <Text variant="subheading">Subtotal</Text>
+                <Text variant="body">{quote.subtotalPaise !== null ? formatPaiseAsINR(quote.subtotalPaise) : '—'}</Text>
+              </View>
+              <View style={styles.totalRow}>
+                <Text variant="subheading">Total</Text>
                 <Text variant="title" style={{color: theme.palette.brand.primary}}>
-                  {quote.total}
+                  {quote.totalPaise !== null ? formatPaiseAsINR(quote.totalPaise) : '—'}
                 </Text>
               </View>
+              {quote.warnings.length > 0 ? (
+                <View style={styles.warningCard}>
+                  {quote.warnings.map(warning => (
+                    <Text key={warning} variant="caption" style={{color: theme.palette.semantic.warning}}>
+                      {warning}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
               <Text variant="micro" color="muted" style={styles.authorityNote}>
-                Prices are calculated and verified by the shop's server. The final amount is confirmed again at checkout.
+                Prices are calculated and verified by the shop's server. The final amount is re-confirmed at checkout.
               </Text>
             </Card>
-          ) : null}
+          ) : (
+            <Text variant="body" color="secondary">
+              Calculating the exact price with the shop's server…
+            </Text>
+          )}
           <View style={styles.actions}>
-            <Button label="Recalculate" variant="secondary" icon="refresh" onPress={requestQuote} loading={requesting} disabled={!ready} />
+            <Button label="Recalculate" variant="secondary" icon="refresh" onPress={requestQuote} loading={requesting} disabled={phase !== 'ready'} />
             <Button
               label="Continue to checkout"
-              onPress={() => navigation.navigate('Checkout', {slug: shopId})}
-              disabled={phase !== 'ready' || !quote}
+              onPress={() => navigation.navigate('Checkout', {slug})}
+              disabled={phase !== 'ready' || quote === null}
             />
           </View>
-          {!isServicesRegistered() ? (
-            <Text variant="caption" color="muted" style={styles.note}>
-              No server connected — quotes need a configured Printelyx API (set it from the sign-in screen).
-            </Text>
-          ) : null}
         </View>
       )}
     </Screen>
@@ -200,15 +203,6 @@ const styles = StyleSheet.create({
   docCard: {
     marginBottom: 8,
     padding: 12,
-  },
-  classificationRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 4,
-  },
-  loadingWrap: {
-    minHeight: 160,
   },
   lineRow: {
     flexDirection: 'row',
@@ -226,6 +220,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8,
   },
+  warningCard: {
+    marginTop: 8,
+  },
   authorityNote: {
     marginTop: 4,
   },
@@ -233,8 +230,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     marginTop: 16,
-  },
-  note: {
-    marginTop: 12,
   },
 });

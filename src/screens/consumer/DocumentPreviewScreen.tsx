@@ -1,8 +1,8 @@
 /**
- * Document preview (B6): the page plan — a page grid classifying every
- * page as color or B&W per the configured ranges, with legends and
- * summary. Thumbnails slot in when the backend publishes page images;
- * until then this is an honest configuration preview, not a fake render.
+ * Document preview (real page plan, Phase 14.5): a page grid classified
+ * from the file's draft spec (colorPages / skipPages) against the
+ * server-verified page count. Thumbnails land when the SaaS publishes a
+ * page-image endpoint — until then this is an honest plan view.
  */
 import React, {useMemo} from 'react';
 import {StyleSheet, View} from 'react-native';
@@ -15,7 +15,6 @@ import {
   TopAppBar,
   useTheme,
 } from '../../design-system';
-import {classifyPages, describePrintConfiguration, isColorPage} from '../../core/printConfig';
 import {useOrderDraftStore} from '../../stores/orderDraft';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {ConsumerStackParamList} from '../../navigation/types';
@@ -28,17 +27,17 @@ const MAX_GRID_PAGES = 400;
 export function DocumentPreviewScreen({navigation, route}: Props) {
   const theme = useTheme();
   const documentId = route.params?.documentId ?? '';
-  const entry = useOrderDraftStore(s => s.documents.find(doc => doc.document.id === documentId) ?? null);
+  const file = useOrderDraftStore(s => s.files.find(candidate => candidate.fileId === documentId) ?? null);
 
   const pages = useMemo(() => {
-    if (!entry || entry.document.pageCount === null) {
+    if (!file || file.pageCount === null) {
       return [];
     }
-    const count = Math.min(entry.document.pageCount, MAX_GRID_PAGES);
+    const count = Math.min(file.pageCount, MAX_GRID_PAGES);
     return Array.from({length: count}, (_, index) => index + 1);
-  }, [entry]);
+  }, [file]);
 
-  if (!entry) {
+  if (!file) {
     return (
       <Screen>
         <TopAppBar title="Preview" onBack={() => navigation.goBack()} />
@@ -53,48 +52,44 @@ export function DocumentPreviewScreen({navigation, route}: Props) {
     );
   }
 
-  const {document: doc, configuration} = entry;
-  const pageCount = doc.pageCount ?? 0;
-  const classification = classifyPages(configuration, pageCount);
-  const skipped = pageCount - pages.length;
+  const spec = file.spec;
+  const colorPages = spec?.colorPages ?? [];
+  const skipPages = spec?.skipPages ?? [];
+  const skipped = pages.filter(page => skipPages.includes(page)).length;
+  const colored = pages.filter(page => colorPages.includes(page)).length;
 
   return (
     <Screen>
-      <TopAppBar title="Page plan" subtitle={doc.fileName} onBack={() => navigation.goBack()} />
+      <TopAppBar title="Page plan" subtitle={file.fileName} onBack={() => navigation.goBack()} />
       <Text variant="body" color="secondary" style={styles.intro}>
-        {describePrintConfiguration(configuration)} — the shop verifies the final billable count.
+        {file.pageCount ?? '?'} server-verified pages · {spec?.copies ?? 1} cop
+        {(spec?.copies ?? 1) === 1 ? 'y' : 'ies'} · {spec?.sides === 'DOUBLE' ? 'double' : 'single'}-sided ·{' '}
+        {spec?.pagesPerSheet ?? 1}× pages per sheet — the shop's server re-verifies every count at pricing.
       </Text>
       <View style={styles.legendRow}>
         <View style={styles.legendItem}>
           <View style={[styles.legendSwatch, {backgroundColor: theme.palette.brand.primary}]} />
-          <Text variant="caption">Color ({classification.colorPages})</Text>
+          <Text variant="caption">Color ({colored})</Text>
         </View>
         <View style={styles.legendItem}>
           <View style={[styles.legendSwatch, {backgroundColor: theme.palette.inkSecondary}]} />
-          <Text variant="caption">Black & white ({classification.bwPages})</Text>
+          <Text variant="caption">Black & white ({pages.length - colored - skipped})</Text>
         </View>
-        {configuration.pageRange ? (
-          <StatusBadge
-            label={`Only pages ${configuration.pageRange.from}–${configuration.pageRange.to}`}
-            tone="brand"
-          />
-        ) : null}
+        {skipped > 0 ? <StatusBadge label={`${skipped} skipped`} tone="neutral" /> : null}
       </View>
       <Card elevation="none" style={styles.gridCard}>
         <View style={styles.grid}>
           {pages.map(page => {
-            const color = isColorPage(configuration, page);
-            const selected =
-              configuration.pageRange === null ||
-              (page >= configuration.pageRange.from && page <= configuration.pageRange.to);
+            const skippedPage = skipPages.includes(page);
+            const color = colorPages.includes(page);
             return (
               <View
                 key={page}
-                accessibilityLabel={`Page ${page}, ${color ? 'color' : 'black and white'}${selected ? '' : ', not printed'}`}
+                accessibilityLabel={`Page ${page}, ${color ? 'color' : 'black and white'}${skippedPage ? ', skipped' : ''}`}
                 style={[
                   styles.page,
                   {backgroundColor: color ? theme.palette.brand.primary : theme.palette.inkSecondary},
-                  selected ? null : styles.pageExcluded,
+                  skippedPage ? styles.pageExcluded : null,
                 ]}>
                 <Text variant="micro" color="onBrand">
                   {page}
@@ -103,23 +98,13 @@ export function DocumentPreviewScreen({navigation, route}: Props) {
             );
           })}
         </View>
-        {skipped > 0 ? (
+        {file.pageCount !== null && file.pageCount > MAX_GRID_PAGES ? (
           <Text variant="caption" color="muted" style={styles.skipped}>
-            +{skipped} more page{skipped === 1 ? '' : 's'} (grid shows the first {MAX_GRID_PAGES})
+            +{file.pageCount - MAX_GRID_PAGES} more page{file.pageCount - MAX_GRID_PAGES === 1 ? '' : 's'} (grid shows
+            the first {MAX_GRID_PAGES})
           </Text>
         ) : null}
       </Card>
-      {configuration.colorMode === 'mixed' && configuration.colorRanges.length === 0 ? (
-        <Text variant="caption" color="muted" style={styles.note}>
-          Mixed mode with no color ranges: every page prints black & white.
-        </Text>
-      ) : null}
-      <View style={styles.rowBottom}>
-        <Text variant="caption" color="muted">
-          Total printable pages: {classification.totalPages} ({configuration.copies} cop
-          {configuration.copies === 1 ? 'y' : 'ies'})
-        </Text>
-      </View>
     </Screen>
   );
 }
@@ -164,12 +149,6 @@ const styles = StyleSheet.create({
     opacity: 0.25,
   },
   skipped: {
-    marginTop: 12,
-  },
-  note: {
-    marginTop: 12,
-  },
-  rowBottom: {
     marginTop: 12,
   },
 });

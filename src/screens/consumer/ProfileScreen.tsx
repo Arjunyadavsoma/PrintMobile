@@ -75,8 +75,6 @@ export function ProfileScreen({navigation}: Props) {
       <Card style={styles.rowsCard}>
         <ListRow icon="receipt-long" label="Your orders" onPress={() => navigation.navigate('ConsumerTabs', {screen: 'Orders'})} />
         <Divider />
-        <ListRow icon="notifications" label="Notification settings" onPress={() => navigation.navigate('NotificationSettings')} />
-        <Divider />
         <ListRow icon="help-outline" label="Help & support" onPress={() => navigation.navigate('Support')} />
         <Divider />
         <ListRow

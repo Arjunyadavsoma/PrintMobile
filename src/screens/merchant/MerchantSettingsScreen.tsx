@@ -26,8 +26,6 @@ export function MerchantSettingsScreen({navigation}: Props) {
     <Screen>
       <TopAppBar title="Settings" />
       <Card style={styles.card}>
-        <ListRow icon="notifications" label="Notification settings" onPress={() => navigation.navigate('MerchantNotificationSettings')} />
-        <Divider />
         <ListRow
           icon="dns"
           label="Printelyx server"

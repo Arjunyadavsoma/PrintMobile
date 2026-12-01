@@ -17,7 +17,6 @@ import {MerchantOrderDetailsScreen} from '../../screens/merchant/MerchantOrderDe
 import {MerchantShopProfileScreen} from '../../screens/merchant/MerchantShopProfileScreen';
 import {MerchantPricingScreen} from '../../screens/merchant/MerchantPricingScreen';
 import {MerchantAnalyticsScreen} from '../../screens/merchant/MerchantAnalyticsScreen';
-import {NotificationSettingsScreen} from '../../screens/consumer/NotificationSettingsScreen';
 import {MerchantPrintersScreen} from '../../screens/merchant/MerchantPrintersScreen';
 import {MerchantPrintQueueScreen} from '../../screens/merchant/MerchantPrintQueueScreen';
 
@@ -60,11 +59,6 @@ export function MerchantStack() {
       <Stack.Screen name="MerchantShopProfile" component={MerchantShopProfileScreen} />
       <Stack.Screen name="MerchantPricing" component={MerchantPricingScreen} />
       <Stack.Screen name="MerchantAnalytics" component={MerchantAnalyticsScreen} />
-      <Stack.Screen
-        name="MerchantNotificationSettings"
-        component={NotificationSettingsScreen}
-        options={{title: 'Notifications'}}
-      />
       <Stack.Screen name="MerchantPrinters" component={MerchantPrintersScreen} />
       <Stack.Screen name="MerchantPrintQueue" component={MerchantPrintQueueScreen} />
     </Stack.Navigator>
