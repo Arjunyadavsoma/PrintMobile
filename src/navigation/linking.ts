@@ -2,8 +2,6 @@
  * Deep-link configuration. The `printelyx://` scheme is registered in the
  * Android manifest; route subscriptions extend as screens land.
  */
-import {RootStackParamList} from './types';
-
 export const linking = {
   prefixes: ['printelyx://'],
   config: {
@@ -13,6 +11,12 @@ export const linking = {
       SignUp: 'sign-up',
       ForgotPassword: 'forgot-password',
       AccountOverview: 'account',
-    } satisfies Record<keyof RootStackParamList, string | undefined>,
+      Consumer: {
+        path: 'consumer',
+        screens: {
+          ShopDetails: 'shop/:shopId',
+        },
+      },
+    } satisfies Record<string, unknown>,
   },
 };

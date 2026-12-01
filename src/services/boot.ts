@@ -8,6 +8,7 @@ import {getEnv, isApiConfigured, setRuntimeApiBaseUrl} from '../config/env';
 import {createLogger} from '../core/logger';
 import {ApiClient} from './api/client';
 import {createAuthService} from './api/authService';
+import {createShopsService} from './api/shopsService';
 import {registerServices} from './registry';
 import {asyncStorageTokenStorage} from './storage/asyncStorage';
 import {loadPersistedSettings} from './storage/settings';
@@ -35,6 +36,7 @@ export async function bootstrapApp(): Promise<BootResult> {
   registerServices({
     api: client,
     auth: createAuthService(client),
+    shops: createShopsService(client),
     storage: asyncStorageTokenStorage,
     logger,
   });

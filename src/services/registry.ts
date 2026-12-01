@@ -12,10 +12,12 @@ import {Logger} from '../core/logger';
 import {TokenStorage} from '../core/tokenStorage';
 import {ApiClient} from './api/client';
 import {AuthService} from './api/authService';
+import {ShopsService} from './api/shopsService';
 
 export interface AppServices {
   api: ApiClient;
   auth: AuthService;
+  shops: ShopsService;
   storage: TokenStorage;
   logger: Logger;
 }

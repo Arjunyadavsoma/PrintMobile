@@ -1,10 +1,12 @@
 /**
  * Route param lists for the whole application.
  *
- * Pure TypeScript (no react-native or navigation imports) so this file is
- * checkable in both compiler configurations. Screens consume these via
- * `NativeStackScreenProps<...>` / `BottomTabScreenProps<...>`.
+ * Screen components consume these via `NativeStackScreenProps<...>` /
+ * `BottomTabScreenProps<...>`; the pure test suite never imports this
+ * file. The single type import from @react-navigation is type-only and
+ * erased at runtime.
  */
+import type {NavigatorScreenParams} from '@react-navigation/native';
 
 export type AuthStackParamList = {
   Onboarding: undefined;
@@ -22,7 +24,7 @@ export type ConsumerTabParamList = {
 };
 
 export type ConsumerStackParamList = {
-  ConsumerTabs: undefined;
+  ConsumerTabs: NavigatorScreenParams<ConsumerTabParamList> | undefined;
   Search: undefined;
   ShopDetails: {shopId: string} | undefined;
   DocumentUpload: {shopId: string} | undefined;
@@ -62,6 +64,7 @@ export type RootStackParamList = {
   SignUp: undefined;
   ForgotPassword: undefined;
   AccountOverview: undefined;
+  Consumer: undefined;
 };
 
 export const MAIN_TAB_LABELS = {

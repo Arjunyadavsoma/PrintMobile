@@ -9,7 +9,8 @@ GitHub Actions runs.
 | 0 | Repository audit and baseline | `e1c1556` | Repo inspected: 1 file, no code, no tests, no CI | n/a | Complete |
 | 1 | Architecture and engineering foundation | `5f2fef2` | `tsc --noEmit` (main + test configs) pass; `eslint` pass; `node --test` 31/31 pass; gradle wrapper + debug keystore + launcher icons generated | android-ci pending on push | Complete |
 | 2 | Design system and UI foundation | `b56cf89` | `tsc` pass; `eslint` pass; `node --test` 36/36 pass (status-tone mapping tested) | android-ci | Complete |
-| 3 | Application foundation and authentication | (pending) | `tsc` pass; `eslint` pass; `node --test` 49/49 pass (session store, auth service, registry) | android-ci pending | In progress |
+| 3 | Application foundation and authentication | `4187150` | `tsc` pass; `eslint` pass; `node --test` 49/49 pass (session store, auth service, registry) | android-ci green | Complete |
+| 4 | Consumer shop discovery | (pending) | `tsc` pass; `eslint` pass; `node --test` 62/62 pass (geo, discovery filters, shops service) | android-ci pending | In progress |
 
 ## Phase notes
 

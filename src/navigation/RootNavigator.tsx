@@ -16,6 +16,7 @@ import {SignInScreen} from '../screens/auth/SignInScreen';
 import {SignUpScreen} from '../screens/auth/SignUpScreen';
 import {ForgotPasswordScreen} from '../screens/auth/ForgotPasswordScreen';
 import {AccountOverviewScreen} from '../screens/account/AccountOverviewScreen';
+import {ConsumerStack} from './consumer/ConsumerStack';
 import {useSessionStore} from '../stores/session';
 import {useAppStore} from '../stores/app';
 import {bootstrapApp} from '../services/boot';
@@ -30,6 +31,7 @@ function RootNavigator() {
   const setOnboardingComplete = useAppStore(s => s.setOnboardingComplete);
   const setApiConfigured = useAppStore(s => s.setApiConfigured);
   const status = useSessionStore(s => s.status);
+  const role = useSessionStore(s => s.session?.user.role ?? null);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,7 +66,17 @@ function RootNavigator() {
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
         </>
       ) : (
-        <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
+        <>
+          {role === 'consumer' ? (
+            <Stack.Screen name="Consumer" component={ConsumerStack} />
+          ) : (
+            <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
+          )}
+          {/* Account stays reachable for every role (profile, sign-out). */}
+          {role === 'consumer' ? (
+            <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
+          ) : null}
+        </>
       )}
     </Stack.Navigator>
   );

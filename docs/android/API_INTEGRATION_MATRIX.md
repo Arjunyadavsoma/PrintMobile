@@ -47,10 +47,14 @@ Status legend:
 
 | Endpoint | Method | Auth | Request | Response | Status |
 |---|---|---|---|---|---|
-| `/shops` | GET | optional | `?query&lat&lng&radiusKm&openNow&services&cursor&limit` | `{ items: Shop[], nextCursor }` | Planned |
-| `/shops/{shopId}` | GET | optional | – | `Shop` | Planned |
-| `/shops/{shopId}/services` | GET | optional | – | `Service[]` | Planned |
-| `/shops/{shopId}/reviews` | GET | optional | `?cursor&limit` | `{ items: Review[], nextCursor }` | Planned |
+| `/shops` | GET | optional | `?query&lat&lng&radiusKm&openNow&services&cursor&limit` | `{ items: Shop[], nextCursor }` | Contract (implemented) |
+| `/shops/{shopId}` | GET | optional | – | `Shop` | Contract (implemented) |
+
+`Shop` (as implemented in `src/services/api/shops.ts`): id, name,
+imageUrl/coverImages, verified, address, city, location {latitude,
+longitude}, phone, email, rating?, openNow?, operatingHours[], services[]
+(id, name, basePrice, supportsColor). Reviews endpoints remain **Planned**
+until the backend review source is confirmed.
 
 ## Documents (Phase 5)
 
