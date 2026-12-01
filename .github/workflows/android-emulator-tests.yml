@@ -54,4 +54,8 @@ jobs:
             # debug build actually loads the JS bundle on the emulator.
             nohup npm start > metro.log 2>&1 &
             $ANDROID_HOME/platform-tools/adb reverse tcp:8081 tcp:8081 || true
-            cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties && ./gradlew connectedDebugAndroidTest --stacktrace
+            # Scoped to the APP module: the bare root task aggregates androidTest for
+            # EVERY autolinked library, and @react-native-community/geolocation's
+            # own test-APK packaging failed there (run 46674177562) even though
+            # the app's instrumentation had already started passing.
+            cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties && ./gradlew :app:connectedDebugAndroidTest --stacktrace
