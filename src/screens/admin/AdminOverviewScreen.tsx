@@ -1,13 +1,15 @@
 /**
- * Admin overview (D1): platform statistics and health indicators from the
- * admin overview endpoint, with links to each admin section.
+ * Admin overview (real contract, Phase 14.11): `GET /api/v1/admin/analytics`
+ * — platform stats, per-shop revenue, health (db/storage/cache/realtime/
+ * agents), and operational queues (print queue, payment webhooks, devices).
  */
 import React, {useCallback, useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
 import {Card, Divider, ErrorState, ListRow, PageLoading, Screen, StatusBadge, Text} from '../../design-system';
 import {toAppError} from '../../core/errors';
+import {formatPaiseAsINR} from '../../services/api/saas/types';
+import {adminApi, AdminOverview} from '../../services/api/saas/adminApi';
 import {getServices} from '../../services/registry';
-import {adminApi, AdminOverview} from '../../services/api/admin';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {AdminStackParamList} from '../../navigation/types';
 
@@ -21,8 +23,7 @@ export function AdminOverviewScreen({navigation}: Props) {
   const load = useCallback(async () => {
     try {
       const services = getServices();
-      const result = await adminApi.getOverview(services.api);
-      setOverview(result);
+      setOverview(await adminApi.getAnalytics(services.api));
       setPhase('ready');
       setError(null);
     } catch (e) {
@@ -35,13 +36,14 @@ export function AdminOverviewScreen({navigation}: Props) {
     load();
   }, [load]);
 
-  const stats: {label: string; value: number | null}[] = overview
+  const stats = overview
     ? [
-        {label: 'Customers', value: overview.totalCustomers},
-        {label: 'Merchants', value: overview.totalMerchants},
-        {label: 'Orders', value: overview.totalOrders},
-        {label: 'Verified payments', value: overview.verifiedPayments},
-        {label: 'Pending disputes', value: overview.pendingDisputes},
+        {label: 'Shops (active)', value: `${overview.platform.activeShops}/${overview.platform.totalShops}`},
+        {label: 'Orders', value: String(overview.platform.totalOrders)},
+        {label: 'Paid orders', value: String(overview.platform.paidOrders)},
+        {label: 'Gross paid value', value: formatPaiseAsINR(overview.platform.grossPaidValuePaise)},
+        {label: 'Pending verification', value: String(overview.platform.pendingPaymentVerification)},
+        {label: 'Agents online/offline', value: `${overview.health.agentsOnline}/${overview.health.agentsOffline}`},
       ]
     : [];
 
@@ -56,43 +58,45 @@ export function AdminOverviewScreen({navigation}: Props) {
       ) : null}
       {phase === 'ready' && overview ? (
         <>
-          <Card style={styles.healthCard}>
+          <Card style={styles.card}>
             <View style={styles.healthRow}>
               <Text variant="subheading">System health</Text>
-              <StatusBadge
-                label={overview.systemHealth}
-                tone={overview.systemHealth === 'healthy' ? 'success' : overview.systemHealth === 'degraded' ? 'warning' : 'neutral'}
-              />
+              <StatusBadge label={overview.health.database} tone={overview.health.database === 'healthy' ? 'success' : 'danger'} />
             </View>
-            {overview.notes ? (
-              <Text variant="caption" color="secondary">
-                {overview.notes}
-              </Text>
-            ) : null}
+            <Text variant="caption" color="muted">
+              storage: {overview.health.storage} · cache: {overview.health.cache} · realtime: {overview.health.realtime}
+            </Text>
           </Card>
-          <Card style={styles.statsCard}>
+          <Card style={styles.card}>
             {stats.map((stat, index) => (
               <View key={stat.label}>
                 {index > 0 ? <Divider /> : null}
                 <View style={styles.statRow}>
                   <Text variant="body">{stat.label}</Text>
-                  <Text variant="subheading">{stat.value ?? '—'}</Text>
+                  <Text variant="subheading">{stat.value}</Text>
                 </View>
               </View>
             ))}
           </Card>
-          <Card style={styles.linksCard}>
+          <Card style={styles.card}>
+            <Text variant="subheading">Top shops by verified revenue</Text>
+            {overview.shops.slice(0, 5).map(shop => (
+              <View key={shop.shopId} style={styles.statRow}>
+                <Text variant="body" numberOfLines={1}>
+                  {shop.shopName}
+                </Text>
+                <Text variant="caption" color="secondary">
+                  {formatPaiseAsINR(shop.revenuePaise)} · {shop.paidOrders}
+                </Text>
+              </View>
+            ))}
+          </Card>
+          <Card style={styles.card}>
             <ListRow icon="storefront" label="Shops" onPress={() => navigation.navigate('AdminShops')} />
-            <ListRow icon="people" label="Users" onPress={() => navigation.navigate('AdminUsers')} />
             <ListRow icon="receipt-long" label="Orders" onPress={() => navigation.navigate('AdminOrders')} />
-            <ListRow icon="payments" label="Payments & disputes" onPress={() => navigation.navigate('AdminPayments')} />
+            <ListRow icon="payments" label="Payments" onPress={() => navigation.navigate('AdminPayments')} />
             <ListRow icon="settings" label="System configuration" onPress={() => navigation.navigate('AdminConfig')} />
-            <ListRow
-              icon="logout"
-              label="Sign out"
-              danger
-              onPress={() => navigation.navigate('AccountOverview')}
-            />
+            <ListRow icon="logout" label="Sign out" danger onPress={() => navigation.navigate('AccountOverview')} />
           </Card>
         </>
       ) : null}
@@ -105,7 +109,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 16,
   },
-  healthCard: {
+  card: {
     marginBottom: 12,
   },
   healthRow: {
@@ -114,18 +118,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 4,
   },
-  statsCard: {
-    paddingVertical: 4,
-    paddingHorizontal: 16,
-    marginBottom: 12,
-  },
   statRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 12,
-  },
-  linksCard: {
-    paddingVertical: 4,
-    paddingHorizontal: 16,
+    alignItems: 'center',
+    paddingVertical: 10,
+    gap: 12,
   },
 });

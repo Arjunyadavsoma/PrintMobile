@@ -1,7 +1,10 @@
 /**
- * Printer management (C6): connected devices with connection state, last
- * seen, capabilities, and the pairing flow. Read-only device status plus
- * token pairing — no remote commands (the brief forbids inventing them).
+ * Printers & devices (real contract, Phase 14.10):
+ * `GET /api/v1/shops/me/devices` + per-device detail (health online|stale|
+ * offline|disabled, 90 s rule) + real remote commands (refresh_printers,
+ * test_print, diagnostics, pause/resume, cancel/retry job) and the REAL
+ * pairing ticket flow (`POST /api/v1/companion/pairing/begin` → 64-hex
+ * ticket + printshop://pair deep link, 5-minute single-use).
  */
 import React, {useCallback, useEffect, useState} from 'react';
 import {FlatList, StyleSheet, View} from 'react-native';
@@ -10,40 +13,46 @@ import {
   BottomSheet,
   Button,
   Card,
+  ConfirmationDialog,
   Divider,
   EmptyState,
   ErrorState,
+  IconButton,
   ListSkeleton,
   Screen,
   StatusBadge,
   Text,
+  TextInput,
   TopAppBar,
   useTheme,
 } from '../../design-system';
 import {toAppError} from '../../core/errors';
+import {DeviceCommandType} from '../../services/api/saas/types';
+import {devicesApi, MerchantDevice, PairingTicket} from '../../services/api/saas/devicesApi';
 import {getServices} from '../../services/registry';
-import {devicesApi, Device, PairingToken} from '../../services/api/devices';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {MerchantStackParamList} from '../../navigation/types';
 
 type Props = NativeStackScreenProps<MerchantStackParamList, 'MerchantPrinters'>;
 
-const CONNECTION_LABELS = {online: 'Online', offline: 'Offline', connecting: 'Connecting', unknown: 'Unknown'} as const;
-const CONNECTION_TONES = {online: 'success', offline: 'neutral', connecting: 'warning', unknown: 'neutral'} as const;
+const COMMANDS: DeviceCommandType[] = ['refresh_printers', 'test_print', 'diagnostics', 'pause', 'resume'];
 
 export function MerchantPrintersScreen({navigation}: Props) {
   const theme = useTheme();
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [devices, setDevices] = useState<MerchantDevice[]>([]);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
-  const [pairing, setPairing] = useState<PairingToken | null>(null);
+  const [pairing, setPairing] = useState<PairingTicket | null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
+  const [commandsFor, setCommandsFor] = useState<MerchantDevice | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<MerchantDevice | null>(null);
+  const [renameTarget, setRenameTarget] = useState<MerchantDevice | null>(null);
+  const [renameText, setRenameText] = useState('');
 
   const load = useCallback(async () => {
     try {
       const services = getServices();
-      const result = await devicesApi.listDevices(services.api);
-      setDevices(result);
+      setDevices(await devicesApi.listDevices(services.api));
       setPhase('ready');
       setError(null);
     } catch (e) {
@@ -60,8 +69,7 @@ export function MerchantPrintersScreen({navigation}: Props) {
     setPairingBusy(true);
     try {
       const services = getServices();
-      const token = await devicesApi.createPairingToken(services.api);
-      setPairing(token);
+      setPairing(await devicesApi.beginPairing(services.api));
     } catch (e) {
       setError(toAppError(e).message);
     } finally {
@@ -69,14 +77,58 @@ export function MerchantPrintersScreen({navigation}: Props) {
     }
   };
 
+  const sendCommand = async (deviceId: string, commandType: DeviceCommandType) => {
+    try {
+      const services = getServices();
+      await devicesApi.sendCommand(services.api, deviceId, {commandType});
+    } catch (e) {
+      setError(toAppError(e).message);
+    }
+  };
+
+  const rename = async () => {
+    if (!renameTarget || renameText.trim() === '') {
+      return;
+    }
+    try {
+      const services = getServices();
+      await devicesApi.updateDevice(services.api, renameTarget.id, {name: renameText.trim()});
+      setRenameTarget(null);
+      await load();
+    } catch (e) {
+      setError(toAppError(e).message);
+    }
+  };
+
+  const revoke = async () => {
+    if (!revokeTarget) {
+      return;
+    }
+    try {
+      const services = getServices();
+      await devicesApi.revokeDevice(services.api, revokeTarget.id);
+      setRevokeTarget(null);
+      await load();
+    } catch (e) {
+      setError(toAppError(e).message);
+    }
+  };
+
   return (
     <Screen>
       <TopAppBar title="Printers & devices" onBack={() => navigation.goBack()} />
       <Text variant="body" color="secondary" style={styles.intro}>
-        PrintEXE devices connected to this shop. The app shows status only — printing is controlled by the shop's
-        PrintEXE companion.
+        PrintEXE devices on the shop's PCs. Status comes from server heartbeats (offline after 90 s). The app can
+        issue supported commands — printing itself is done by PrintEXE.
       </Text>
       <Button label="Pair a new device" icon="add" onPress={startPairing} loading={pairingBusy} />
+      {error ? (
+        <Card elevation="none" style={[styles.errorCard, {backgroundColor: theme.palette.semantic.dangerSoft}]}>
+          <Text variant="caption" style={{color: theme.palette.semantic.danger}}>
+            {error}
+          </Text>
+        </Card>
+      ) : null}
       <FlatList
         data={devices}
         keyExtractor={device => device.id}
@@ -92,7 +144,7 @@ export function MerchantPrintersScreen({navigation}: Props) {
             <EmptyState
               icon="print"
               title="No devices paired yet"
-              message="Pair PrintEXE on your Windows PC to receive print jobs from this shop."
+              message="Pair PrintEXE on the shop's Windows PC with the ticket below."
             />
           )
         }
@@ -102,7 +154,7 @@ export function MerchantPrintersScreen({navigation}: Props) {
               <MaterialIcons
                 name="print"
                 size={24}
-                color={item.connectionState === 'online' ? theme.palette.semantic.success : theme.palette.inkMuted}
+                color={item.isOnline ? theme.palette.semantic.success : theme.palette.inkMuted}
               />
               <View style={styles.deviceText}>
                 <Text variant="subheading" numberOfLines={1}>
@@ -111,50 +163,81 @@ export function MerchantPrintersScreen({navigation}: Props) {
                 <Text variant="caption" color="muted" numberOfLines={1}>
                   {item.printerName ?? 'Printer not reported'}
                   {item.lastSeenAt ? ` · last seen ${item.lastSeenAt}` : ' · never connected'}
+                  {item.version ? ` · v${item.version}` : ''}
                 </Text>
               </View>
               <StatusBadge
-                label={CONNECTION_LABELS[item.connectionState]}
-                tone={CONNECTION_TONES[item.connectionState]}
+                label={item.isEnabled ? 'Enabled' : 'Disabled'}
+                tone={item.isEnabled ? 'info' : 'neutral'}
+              />
+              <StatusBadge
+                label={item.isOnline ? 'Online' : 'Offline'}
+                tone={item.isOnline ? 'success' : 'neutral'}
               />
             </View>
-            {item.capabilities.length > 0 ? (
-              <View style={styles.capRow}>
-                {item.capabilities.map(capability => (
-                  <View key={capability} style={[styles.cap, {backgroundColor: theme.palette.brandFaint}]}>
-                    <Text variant="micro" color="secondary">
-                      {capability}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
             <Divider />
-            <Button
-              label="Print jobs"
-              variant="secondary"
-              icon="receipt-long"
-              onPress={() => navigation.navigate('MerchantPrintQueue', {deviceId: item.id})}
-              style={styles.jobsButton}
-            />
+            <View style={styles.actionRow}>
+              <Button label="Commands" variant="secondary" icon="tune" onPress={() => setCommandsFor(item)} block={false} />
+              <IconButton icon="edit" label="Rename device" onPress={() => {setRenameTarget(item); setRenameText(item.name);}} />
+              <IconButton icon="receipt-long" label="Print jobs" onPress={() => navigation.navigate('MerchantPrintQueue', {deviceId: item.id})} />
+              <IconButton icon="delete" label="Revoke device" tone="danger" onPress={() => setRevokeTarget(item)} />
+            </View>
           </Card>
         )}
       />
       <BottomSheet visible={pairing !== null} title="Pair PrintEXE" onClose={() => setPairing(null)}>
         <Text variant="body" color="secondary" style={styles.pairIntro}>
-          Enter this one-time token in the PrintEXE companion on the shop's Windows PC:
+          On the shop's Windows PC: install PrintEXE, then click this link (or paste the ticket in its pairing screen).
+          The ticket works once and expires in 5 minutes.
         </Text>
         <Card elevation="none" style={styles.pairTokenCard}>
           <Text variant="title" align="center" selectable>
-            {pairing?.token ?? ''}
+            {pairing?.ticket ?? ''}
+          </Text>
+          <Text variant="caption" color="muted" align="center" selectable style={styles.pairLink}>
+            {pairing?.pairingUrl ?? ''}
           </Text>
         </Card>
         <Text variant="caption" color="muted" align="center">
-          {pairing?.expiresAt ? `Valid until ${pairing.expiresAt}` : 'Short-lived token'} — generate a new one if it
-          expires. The token is shown once here and is not stored by the app.
+          Valid until {pairing?.expiresAt ?? ''}. Generate a new ticket if it expires; this one is never stored by the app.
         </Text>
         <Button label="Done" onPress={() => setPairing(null)} style={styles.pairDone} />
       </BottomSheet>
+      <BottomSheet visible={commandsFor !== null} title={`Commands — ${commandsFor?.name ?? ''}`} onClose={() => setCommandsFor(null)}>
+        <Text variant="caption" color="secondary" style={styles.pairIntro}>
+          Commands are executed by PrintEXE on the device; results appear in the device's command history on the web
+          dashboard.
+        </Text>
+        <View style={styles.commandWrap}>
+          {COMMANDS.map(command => (
+            <Button
+              key={command}
+              label={command.replace(/_/g, ' ')}
+              variant="secondary"
+              onPress={() => {
+                if (commandsFor) {
+                  sendCommand(commandsFor.id, command);
+                }
+                setCommandsFor(null);
+              }}
+              style={styles.commandButton}
+            />
+          ))}
+        </View>
+      </BottomSheet>
+      <BottomSheet visible={renameTarget !== null} title="Rename device" onClose={() => setRenameTarget(null)}>
+        <TextInput label="Device name" value={renameText} onChangeText={setRenameText} placeholder="Front desk PC" />
+        <Button label="Save" onPress={rename} disabled={renameText.trim() === ''} />
+      </BottomSheet>
+      <ConfirmationDialog
+        visible={revokeTarget !== null}
+        title="Revoke this device?"
+        message={`${revokeTarget?.name ?? 'This device'} will be removed and its queued jobs requeued. PrintEXE must be re-paired with a new ticket.`}
+        confirmLabel="Revoke"
+        destructive
+        onConfirm={revoke}
+        onDismiss={() => setRevokeTarget(null)}
+      />
     </Screen>
   );
 }
@@ -162,6 +245,9 @@ export function MerchantPrintersScreen({navigation}: Props) {
 const styles = StyleSheet.create({
   intro: {
     marginBottom: 16,
+  },
+  errorCard: {
+    marginTop: 12,
   },
   list: {
     paddingVertical: 16,
@@ -176,31 +262,36 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    flexWrap: 'wrap',
   },
   deviceText: {
     flex: 1,
+    minWidth: 140,
   },
-  capRow: {
+  actionRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingTop: 12,
     flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 12,
-  },
-  cap: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  jobsButton: {
-    marginTop: 12,
   },
   pairIntro: {
     marginBottom: 12,
   },
   pairTokenCard: {
     marginBottom: 12,
+    gap: 8,
+  },
+  pairLink: {
+    marginTop: 4,
   },
   pairDone: {
     marginTop: 12,
+  },
+  commandWrap: {
+    gap: 8,
+  },
+  commandButton: {
+    alignItems: 'flex-start',
   },
 });
