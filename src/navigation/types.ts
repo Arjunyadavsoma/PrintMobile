@@ -51,6 +51,8 @@ export type MerchantStackParamList = {
   MerchantPricing: undefined;
   MerchantAnalytics: undefined;
   MerchantNotificationSettings: undefined;
+  MerchantPrinters: undefined;
+  MerchantPrintQueue: {deviceId: string} | undefined;
 };
 
 export type AdminStackParamList = {

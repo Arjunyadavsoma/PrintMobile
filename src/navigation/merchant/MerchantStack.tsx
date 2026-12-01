@@ -18,6 +18,8 @@ import {MerchantShopProfileScreen} from '../../screens/merchant/MerchantShopProf
 import {MerchantPricingScreen} from '../../screens/merchant/MerchantPricingScreen';
 import {MerchantAnalyticsScreen} from '../../screens/merchant/MerchantAnalyticsScreen';
 import {NotificationSettingsScreen} from '../../screens/consumer/NotificationSettingsScreen';
+import {MerchantPrintersScreen} from '../../screens/merchant/MerchantPrintersScreen';
+import {MerchantPrintQueueScreen} from '../../screens/merchant/MerchantPrintQueueScreen';
 
 const Stack = createNativeStackNavigator<MerchantStackParamList>();
 const Tabs = createBottomTabNavigator<MerchantTabParamList>();
@@ -63,6 +65,8 @@ export function MerchantStack() {
         component={NotificationSettingsScreen}
         options={{title: 'Notifications'}}
       />
+      <Stack.Screen name="MerchantPrinters" component={MerchantPrintersScreen} />
+      <Stack.Screen name="MerchantPrintQueue" component={MerchantPrintQueueScreen} />
     </Stack.Navigator>
   );
 }

@@ -114,14 +114,15 @@ Page counts are server-verified only — the client never estimates.
 
 | Endpoint | Method | Auth | Request | Response | Status |
 |---|---|---|---|---|---|
-| `/devices` | GET | merchant | – | `Device[]` | Planned |
-| `/devices/{id}` | GET | merchant | – | `Device` (incl. lastSeen, connection state) | Planned |
-| `/devices/pairing-tokens` | POST | merchant | – | `PairingToken` | Planned |
+| `/devices` | GET | merchant | – | `Device[]` (incl. lastSeen, connection state) | Contract (implemented) |
+| `/devices/{id}` | GET | merchant | – | `Device` | Contract (implemented) |
+| `/devices/{id}/jobs` | GET | merchant | – | `PrintJob[]` (dispatched/acknowledged/printing/completed/failed/uncertain) | Contract (implemented) |
+| `/devices/pairing-tokens` | POST | merchant | – | `PairingToken` | Contract (implemented) |
 
 PrintEXE job dispatch (Socket.IO, device-token auth, presigned downloads,
 SHA-256 verification) is **not reimplemented** in Android; the app is a
 read-only status surface over the REST contract above. Protocol facts
-recorded in `PRINTEXE_INTEGRATION.md` remain *to verify*.
+remain *to verify* — see `PRINTEXE_INTEGRATION.md` (TD-005).
 
 ## Admin (Phase 10)
 

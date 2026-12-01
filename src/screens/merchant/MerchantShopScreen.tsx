@@ -25,9 +25,11 @@ export function MerchantShopScreen({navigation}: Props) {
         <ListRow icon="request-quote" label="Pricing" value="Price list" onPress={() => navigation.navigate('MerchantPricing')} />
         <Divider />
         <ListRow icon="insights" label="Analytics" value="Revenue & volume" onPress={() => navigation.navigate('MerchantAnalytics')} />
+        <Divider />
+        <ListRow icon="print" label="Printers & devices" value="PrintEXE status" onPress={() => navigation.navigate('MerchantPrinters')} />
       </Card>
       <Text variant="caption" color="muted" style={styles.note}>
-        Connected printers and print jobs arrive with the PrintEXE device integration (Phase 9).
+        Device status and print jobs come from PrintEXE on your shop PC. The app shows status and pairing only.
       </Text>
     </Screen>
   );
