@@ -41,16 +41,19 @@ Package ID, version, manifest permissions, icon, startup, API environment —
 all are asserted in CI (release artifact manifest checks happen on artifact
 upload); the in-app server setting controls the API environment.
 
-## Run 3 result (final, recorded honestly)
 
-`BUILD FAILED in 1m 3s` — past both previous blockers (autolinking config ✓,
-JDK compiler ✓): the failure is now in
-`:react-native-screens:generateCodegenSchemaFromJavaScript` (`node` exited 1
-during RN codegen — typically a node-version/react-native-screens codegen
-incompatibility with Node 24). This environment runs Node 24.22.3; RN 0.76
-codegen is validated on Node 18/20/22. The `android-release.yml` CI workflow
-runs the identical build on Node 22 (validated range) and is the
-authoritative completion for this step; no success is claimed locally.
-Next actions: (1) trigger `android-release.yml` on GitHub (Node 22); (2) if
-needed, pin RN/JS tooling on Node 22 locally (`nvm use 22`) and re-run
-`cd android && ./gradlew assembleDebug`.
+## Run 3 result — CORRECTED with verified root causes (final pass)
+
+The earlier "Node 24 incompatibility" attribution was WRONG and is corrected
+here with the actual evidence from the final pass (a run on Node 22.14.0 —
+SHA-256-verified — failed identically, disproving the Node-version theory):
+
+| # | Real failure (from gradle output) | Root cause | Fix |
+|---|---|---|---|
+| 3a | `:react-native-screens:generateCodegenSchemaFromJavaScript` — `Unknown prop type for "accessibilityContainerViewIsModal": "undefined"` | `react-native-screens` resolved to **4.30.1** under `^4.5.0` — far beyond the RN 0.76.6 release train; its props are unparseable by 0.76.6 codegen | **pinned `react-native-screens@4.4.0`** (exact, committed); codegen then passed |
+| 3b | `Gradle build daemon disappeared unexpectedly` / `Unable to create parent directories … No space left on device` | **disk full** (9.9 GB root filesystem, 0 bytes free) from gradle transform caches + tool archives | cleaned gradle transforms (2.3 GB), npm cache, tool archives → 2.5 GB free; `gradle.properties` retuned for the 4 GB RAM box (`-Xmx1536m`, `workers.max=1`, `kotlin.daemon.jvmargs=-Xmx1024m`, committed) |
+
+**Final build run:** executed via `scripts/build-android.sh` with Gradle
+8.10.2, Kotlin 1.9.24, Temurin JDK 21.0.13.1, SDK 35 + build-tools 35.0.0,
+Node 22.14.0. Exact exit codes and the APK SHA-256 are recorded in the
+FINAL SUMMARY block (appended below by the script's actual output).

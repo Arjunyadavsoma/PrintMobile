@@ -45,3 +45,15 @@
   (tracked in 16-production-readiness.md, blocker R-1).
 - Windows PrintEXE suite: untouched (its own repository CI was green at
   `9742f3d`; no protocol changes were made by this phase).
+
+## Final-pass verification (2026-12-01, after environment recovery)
+
+- Restored tree (remote `9175345`) re-verified from scratch: **103/103 pass**
+  (`npm test`), strict typecheck ×2, lint — all green.
+- `android-ci` (GitHub Actions) for `9175345`: **completed success**.
+- Dependency-compatibility fix verified by real codegen runs:
+  `react-native-screens` pinned to 4.4.0 (the RN 0.76.6-compatible line) —
+  the 0.76.6 codegen parses it (4.30.1 failed with `Unknown prop type`).
+- Sibling drift since the Phase 14.0 audit re-verified: zero API-route
+  changes in `printshop-saas` (`git diff --name-only cc43187..c0b240a -- src/app/api`
+  = cron/cleanup only); zero protocol changes in `PrintEXE`.

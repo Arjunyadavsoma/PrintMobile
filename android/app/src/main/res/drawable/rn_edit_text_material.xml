@@ -1,6 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Simplified RN edit-text background: keeps dark-mode text fields legible. -->
+<!-- Simplified RN edit-text background: keeps dark-mode text fields legible.
+     SDK 35 compatibility: @android:drawable/textfield_default became PRIVATE
+     in API 35 (AAPT: "resource android:drawable/textfield_default is
+     private"), so the background is a self-contained translucent stroke —
+     no framework-private references. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_enabled="false" android:drawable="@android:drawable/textfield_default" />
-    <item android:drawable="@android:drawable/textfield_default" />
+    <item android:state_enabled="false">
+        <shape android:shape="rectangle">
+            <solid android:color="#00000000" />
+            <stroke android:width="1dp" android:color="#4D888888" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#00000000" />
+            <stroke android:width="1dp" android:color="#66888888" />
+        </shape>
+    </item>
 </selector>
