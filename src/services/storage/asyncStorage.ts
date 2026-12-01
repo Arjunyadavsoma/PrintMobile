@@ -1,6 +1,7 @@
 /**
- * AsyncStorage-backed token storage. The access token is the only session
- * secret persisted on-device, in the app's private storage sandbox.
+ * AsyncStorage-backed token storage. The persisted secret is the ROTATING
+ * REFRESH token (30 d, one-time use) — the access JWT (900 s) never touches
+ * disk. Phase 14.3: verified against the real SaaS token model.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {TokenStorage} from '../../core/tokenStorage';

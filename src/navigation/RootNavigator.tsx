@@ -33,7 +33,7 @@ function RootNavigator() {
   const setOnboardingComplete = useAppStore(s => s.setOnboardingComplete);
   const setApiConfigured = useAppStore(s => s.setApiConfigured);
   const status = useSessionStore(s => s.status);
-  const role = useSessionStore(s => s.session?.user.role ?? null);
+  const role = useSessionStore(s => s.user?.role ?? null);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,31 +57,32 @@ function RootNavigator() {
     return <BootstrapScreen />;
   }
 
+  // Real role routing (Phase 14.3): the server defines roles at
+  // /api/v1/me. Consumers are guests (no login) — the consumer app runs
+  // without a session; shopkeepers/admins sign in from Profile.
+  const merchantRole = role === 'owner' || role === 'operator' || role === 'staff';
   return (
     <Stack.Navigator screenOptions={{headerShown: false}}>
       {!onboardingComplete ? (
         <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-      ) : status !== 'authenticated' ? (
+      ) : status === 'authenticated' && role === 'admin' ? (
         <>
-          <Stack.Screen name="SignIn" component={SignInScreen} />
-          <Stack.Screen name="SignUp" component={SignUpScreen} />
-          <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+          <Stack.Screen name="Admin" component={AdminStack} />
+          <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
+        </>
+      ) : status === 'authenticated' && merchantRole ? (
+        <>
+          <Stack.Screen name="Merchant" component={MerchantStack} />
+          <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
         </>
       ) : (
         <>
-          {role === 'consumer' ? (
-            <Stack.Screen name="Consumer" component={ConsumerStack} />
-          ) : role === 'merchant' ? (
-            <Stack.Screen name="Merchant" component={MerchantStack} />
-          ) : role === 'admin' ? (
-            <Stack.Screen name="Admin" component={AdminStack} />
-          ) : (
-            <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
-          )}
-          {/* Account stays reachable for every role (profile, sign-out). */}
-          {role !== 'admin' ? (
-            <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
-          ) : null}
+          {/* Guest consumer app — no login required. */}
+          <Stack.Screen name="Consumer" component={ConsumerStack} />
+          <Stack.Screen name="SignIn" component={SignInScreen} />
+          <Stack.Screen name="SignUp" component={SignUpScreen} />
+          <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+          <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
         </>
       )}
     </Stack.Navigator>

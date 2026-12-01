@@ -1,156 +1,138 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AppError} from '../../src/core/errors';
-import {InMemoryTokenStorage} from '../../src/core/tokenStorage';
 import {createLogger} from '../../src/core/logger';
-import {createSessionStore} from '../../src/stores/session';
-import {AuthService} from '../../src/services/api/authService';
-import {Session} from '../../src/services/api/auth';
+import {InMemoryTokenStorage} from '../../src/core/tokenStorage';
+import {createSessionStore, decodeJwtExp} from '../../src/stores/session';
+import {ApiHarness} from '../support/apiHarness';
 
-const SESSION: Session = {
-  user: {id: 'u1', name: 'Arjun Yadav', email: 'arjun@example.com', role: 'consumer', emailVerified: true},
-  accessToken: 'token-1',
-};
-
-/** Scripted fake auth service for store tests. */
-class FakeAuthService implements Partial<AuthService> {
-  storedToken: string | null = null;
-  private getSessionImpl: (token: string | null) => Promise<Session>;
-
-  constructor(getSessionImpl: (token: string | null) => Promise<Session>) {
-    this.getSessionImpl = getSessionImpl;
-  }
-
-  async getSession(): Promise<Session> {
-    return this.getSessionImpl(this.storedToken);
-  }
+/** A fake JWT with a controllable exp. */
+function fakeJwt(expiresInSeconds: number): string {
+  const header = Buffer.from(JSON.stringify({alg: 'HS256', typ: 'JWT'})).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({exp: Math.floor(Date.now() / 1000) + expiresInSeconds})).toString('base64url');
+  return `${header}.${payload}.sig`;
 }
 
-function makeStore(auth: Partial<AuthService>) {
+const SESSION_BODY = {
+  accessToken: fakeJwt(900),
+  refreshToken: 'refresh-token-1',
+  expiresIn: 900,
+  user: {id: 'u1', email: 'owner@shop.com', role: 'owner', shopId: 'shop-1'},
+};
+
+function makeStore() {
+  const harness = new ApiHarness();
   const storage = new InMemoryTokenStorage();
-  const fullAuth = auth as AuthService;
-  const store = createSessionStore({auth: fullAuth, storage, logger: createLogger()});
-  return {store, storage};
+  const store = createSessionStore({api: harness.client, storage, logger: createLogger()});
+  return {store, storage, harness};
 }
 
 test('restore with no stored token ends unauthenticated', async () => {
-  const {store} = makeStore(new FakeAuthService(async () => SESSION));
+  const {store} = makeStore();
   await store.getState().restore();
   assert.equal(store.getState().status, 'unauthenticated');
-  assert.equal(store.getState().session, null);
 });
 
-test('restore with a valid token verifies and authenticates', async () => {
-  const auth = new FakeAuthService(async token => {
-    assert.equal(token, 'token-1');
-    return SESSION;
-  });
-  const {store, storage} = makeStore(auth);
-  await storage.setAccessToken('token-1');
-  auth.storedToken = 'token-1'; // the transport would send the stored token
+test('restore refreshes the stored token and verifies the role via /me', async () => {
+  const {store, storage, harness} = makeStore();
+  await storage.setAccessToken('refresh-token-1');
+  harness.respondWith(200, {accessToken: fakeJwt(900), refreshToken: 'refresh-token-2'});
+  harness.respondWith(200, {id: 'u1', email: 'owner@shop.com', phone: '9999999999', role: 'owner', shopId: 'shop-1'});
   await store.getState().restore();
   assert.equal(store.getState().status, 'authenticated');
+  assert.equal(store.getState().user?.role, 'owner');
   assert.equal(store.getState().verified, true);
-  assert.equal(store.getState().session?.user.id, 'u1');
+  assert.equal(harness.calls[0]?.url, 'https://api.printelyx.example/api/v1/auth/refresh');
+  assert.equal(harness.calls[1]?.url, 'https://api.printelyx.example/api/v1/me');
+  assert.equal(await storage.getAccessToken(), 'refresh-token-2', 'rotated refresh token is persisted');
 });
 
-test('restore with a rejected token clears it and signs out', async () => {
-  const auth = new FakeAuthService(async () => {
-    throw new AppError('unauthorized', 'Session expired');
-  });
-  const {store, storage} = makeStore(auth);
-  await storage.setAccessToken('token-expired');
+test('restore with a rejected refresh clears the token and signs out', async () => {
+  const {store, storage, harness} = makeStore();
+  await storage.setAccessToken('refresh-token-replayed');
+  harness.respondWith(401, {error: {code: 'UNAUTHORIZED', message: 'Refresh token is invalid, expired, or already used'}});
   await store.getState().restore();
   assert.equal(store.getState().status, 'unauthenticated');
-  assert.equal(await storage.getAccessToken(), null, 'rejected token must be cleared');
+  assert.equal(await storage.getAccessToken(), null);
 });
 
-test('restore with a transient failure keeps the token, unverified', async () => {
-  const auth = new FakeAuthService(async () => {
-    throw new AppError('network', 'A network error occurred.');
-  });
-  const {store, storage} = makeStore(auth);
-  await storage.setAccessToken('token-1');
+test('restore with a transient failure keeps the stored token but never claims a session', async () => {
+  const {store, storage, harness} = makeStore();
+  await storage.setAccessToken('refresh-token-1');
+  harness.respondWith(500, {error: {code: 'INTERNAL_ERROR', message: 'Internal server error'}});
   await store.getState().restore();
-  const state = store.getState();
-  assert.equal(state.status, 'authenticated', 'offline users stay signed in');
-  assert.equal(state.verified, false, 'honestly unverified');
-  assert.equal(state.session, null, 'profile unknown until reachable');
-  assert.equal(await storage.getAccessToken(), 'token-1');
+  assert.equal(store.getState().status, 'unauthenticated');
+  assert.equal(await storage.getAccessToken(), 'refresh-token-1', 'offline users keep their session for the next launch');
 });
 
-test('signIn success stores the token and authenticates', async () => {
-  const auth = {
-    signIn: async () => SESSION,
-    signOut: async () => undefined,
-    getSession: async () => SESSION,
-  };
-  const {store, storage} = makeStore(auth);
-  await store.getState().signIn({email: 'arjun@example.com', password: 'correct1'});
-  const state = store.getState();
-  assert.equal(state.status, 'authenticated');
-  assert.equal(state.verified, true);
-  assert.equal(await storage.getAccessToken(), 'token-1');
-});
-
-test('signIn failure surfaces the error and stores no token', async () => {
-  const auth = {
-    signIn: async () => {
-      throw new AppError('unauthorized', 'Email or password is incorrect.');
-    },
-    signOut: async () => undefined,
-    getSession: async () => SESSION,
-  };
-  const {store, storage} = makeStore(auth);
-  store.setState({status: 'unauthenticated'}); // restore finished before sign-in
-  await assert.rejects(store.getState().signIn({email: 'arjun@example.com', password: 'wrong1'}));
-  const state = store.getState();
-  assert.equal(state.status, 'unauthenticated');
-  assert.equal(state.error?.message, 'Email or password is incorrect.');
-  assert.equal(await storage.getAccessToken(), null);
-  assert.equal(state.pending, false);
-});
-
-test('signOut always clears local state, even when the server call fails', async () => {
-  const auth = {
-    signIn: async () => SESSION,
-    signOut: async () => {
-      throw new AppError('network', 'A network error occurred.');
-    },
-    getSession: async () => SESSION,
-  };
-  const {store, storage} = makeStore(auth);
-  await storage.setAccessToken('token-1');
-  store.setState({status: 'authenticated', session: SESSION, verified: true});
-  await store.getState().signOut();
-  const state = store.getState();
-  assert.equal(state.status, 'unauthenticated');
-  assert.equal(state.session, null);
-  assert.equal(await storage.getAccessToken(), null);
-});
-
-test('signUp success stores the session token', async () => {
-  const auth = {
-    signUp: async () => SESSION,
-    signOut: async () => undefined,
-    getSession: async () => SESSION,
-  };
-  const {store, storage} = makeStore(auth);
-  await store.getState().signUp({name: 'Arjun Yadav', email: 'arjun@example.com', password: 'correct1'});
+test('signIn authenticates and persists the rotating refresh token', async () => {
+  const {store, storage, harness} = makeStore();
+  harness.respondWith(200, SESSION_BODY);
+  await store.getState().signIn('owner@shop.com', 'correct1');
   assert.equal(store.getState().status, 'authenticated');
-  assert.equal(await storage.getAccessToken(), 'token-1');
+  assert.equal(store.getState().user?.role, 'owner');
+  assert.equal(harness.calls[0]?.url, 'https://api.printelyx.example/api/v1/auth/login');
+  assert.deepEqual(JSON.parse(harness.calls[0]?.init.body ?? '{}'), {
+    email: 'owner@shop.com',
+    password: 'correct1',
+  });
+  assert.equal(await storage.getAccessToken(), 'refresh-token-1');
 });
 
-test('requestPasswordReset delegates the email and swallows nothing', async () => {
-  let received: string | null = null;
-  const auth = {
-    requestPasswordReset: async (email: string) => {
-      received = email;
-    },
-    signOut: async () => undefined,
-    getSession: async () => SESSION,
-  };
-  const {store} = makeStore(auth);
-  await store.getState().requestPasswordReset('arjun@example.com');
-  assert.equal(received, 'arjun@example.com');
+test('signIn surfaces invalid credentials and never stores tokens', async () => {
+  const {store, storage, harness} = makeStore();
+  harness.respondWith(401, {error: {code: 'UNAUTHORIZED', message: 'Invalid email or password'}});
+  await assert.rejects(store.getState().signIn('owner@shop.com', 'wrong1'), (e: unknown) => {
+    assert.ok(e instanceof AppError);
+    assert.equal(e.kind, 'unauthorized');
+    return true;
+  });
+  assert.equal(store.getState().status, 'unauthenticated');
+  assert.equal(await storage.getAccessToken(), null);
+});
+
+test('signOut clears local state even when the server call fails', async () => {
+  const {store, storage, harness} = makeStore();
+  harness.respondWith(200, SESSION_BODY);
+  await store.getState().signIn('owner@shop.com', 'correct1');
+  harness.respondWith(500, {error: {code: 'INTERNAL_ERROR', message: 'Internal server error'}});
+  await store.getState().signOut();
+  assert.equal(store.getState().status, 'unauthenticated');
+  assert.equal(store.getState().user, null);
+  assert.equal(await storage.getAccessToken(), null);
+});
+
+test('getAccessToken returns a valid token without a round trip', async () => {
+  const {store, harness} = makeStore();
+  harness.respondWith(200, SESSION_BODY);
+  await store.getState().signIn('owner@shop.com', 'correct1');
+  const callsBefore = harness.calls.length;
+  const token = await store.getState().getAccessToken();
+  assert.ok(token);
+  assert.equal(harness.calls.length, callsBefore, 'no extra request for a fresh token');
+});
+
+test('getAccessToken auto-refreshes an expired access token', async () => {
+  const {store, harness} = makeStore();
+  harness.respondWith(200, {
+    ...SESSION_BODY,
+    accessToken: fakeJwt(-60), // already expired
+  });
+  await store.getState().signIn('owner@shop.com', 'correct1');
+  harness.respondWith(200, {accessToken: fakeJwt(900), refreshToken: 'refresh-token-2'});
+  const token = await store.getState().getAccessToken();
+  assert.ok(token);
+  assert.equal(harness.calls[harness.calls.length - 1]?.url, 'https://api.printelyx.example/api/v1/auth/refresh');
+});
+
+test('getAccessToken is null when signed out', async () => {
+  const {store} = makeStore();
+  assert.equal(await store.getState().getAccessToken(), null);
+});
+
+test('decodeJwtExp reads expiry and rejects garbage', () => {
+  assert.equal(typeof decodeJwtExp(fakeJwt(60)), 'number');
+  assert.equal(decodeJwtExp('not-a-jwt'), null);
+  assert.equal(decodeJwtExp('a.b'), null);
+  assert.equal(decodeJwtExp(`${Buffer.from('{}').toString('base64url')}.x.y`), null);
 });

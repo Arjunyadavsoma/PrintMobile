@@ -35,7 +35,7 @@ export function SignInScreen({navigation}: Props) {
       return;
     }
     try {
-      await signIn({email: email.trim(), password});
+      await signIn(email.trim(), password);
     } catch {
       // Failure state is surfaced from the store (banner below).
     }
@@ -66,9 +66,9 @@ export function SignInScreen({navigation}: Props) {
   return (
     <Screen keyboardShouldAvoid>
       <View style={styles.header}>
-        <Text variant="display">Welcome back</Text>
+        <Text variant="display">Shopkeeper sign in</Text>
         <Text variant="body" color="secondary" style={styles.subtitle}>
-          Sign in to order prints and track them to pickup.
+          For shop owners, staff and platform admins. Customers can order and track without signing in.
         </Text>
       </View>
       {!apiConfigured && !error ? (
@@ -104,11 +104,11 @@ export function SignInScreen({navigation}: Props) {
       </Pressable>
       <View style={styles.signUpRow}>
         <Text variant="caption" color="secondary">
-          New to Printelyx?{' '}
+          Registering a print shop?{' '}
         </Text>
-        <Pressable onPress={() => navigation.navigate('SignUp')} accessibilityRole="button" accessibilityLabel="Create an account">
+        <Pressable onPress={() => navigation.navigate('SignUp')} accessibilityRole="button" accessibilityLabel="Register your print shop">
           <Text variant="caption" weight="600" style={{color: theme.palette.brand.primary}}>
-            Create an account
+            Register your shop
           </Text>
         </Pressable>
       </View>

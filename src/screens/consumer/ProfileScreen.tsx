@@ -15,6 +15,7 @@ import {
   Text,
   TopAppBar,
 } from '../../design-system';
+import {useTheme} from '../../design-system';
 import {useSessionStore} from '../../stores/session';
 import {useAppStore} from '../../stores/app';
 import {getEnv} from '../../config/env';
@@ -30,10 +31,11 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<ConsumerStackParamList> & NativeStackScreenProps<RootStackParamList>
 >;
 
-const ROLE_LABELS = {consumer: 'Customer', merchant: 'Merchant', admin: 'Admin'} as const;
+const ROLE_LABELS = {owner: 'Shop owner', operator: 'Operator', staff: 'Shop staff', admin: 'Platform admin', customer: 'Customer'} as const;
 
 export function ProfileScreen({navigation}: Props) {
-  const user = useSessionStore(s => s.session?.user ?? null);
+  const theme = useTheme();
+  const user = useSessionStore(s => s.user ?? null);
   const verified = useSessionStore(s => s.verified);
   const apiConfigured = useAppStore(s => s.apiConfigured);
   const [serverDialogVisible, setServerDialogVisible] = useState(false);
@@ -43,10 +45,10 @@ export function ProfileScreen({navigation}: Props) {
       <TopAppBar title="Profile" />
       <Card style={styles.identityCard}>
         <View style={styles.identityRow}>
-          <Avatar name={user?.name ?? 'Printelyx user'} size={56} />
+          <Avatar name={user ? user.email.split('@')[0] ?? 'User' : 'Guest'} size={56} />
           <View style={styles.identityText}>
             <Text variant="heading" numberOfLines={1}>
-              {user?.name ?? 'Signed-in user'}
+              {user ? user.email.split('@')[0] ?? user.email : 'Guest'}
             </Text>
             <Text variant="caption" color="muted" numberOfLines={1}>
               {user?.email ?? 'Profile unavailable offline'}
@@ -62,6 +64,14 @@ export function ProfileScreen({navigation}: Props) {
           </Card>
         ) : null}
       </Card>
+      {!user ? (
+        <Card elevation="none" style={[styles.guestCard, {backgroundColor: theme.palette.brandFaint}]}>
+          <Text variant="body" color="secondary">
+            You are browsing as a guest — orders placed on this device are tracked from Your orders below. Shop owners
+            and staff can sign in to manage their shop.
+          </Text>
+        </Card>
+      ) : null}
       <Card style={styles.rowsCard}>
         <ListRow icon="receipt-long" label="Your orders" onPress={() => navigation.navigate('ConsumerTabs', {screen: 'Orders'})} />
         <Divider />
@@ -78,13 +88,22 @@ export function ProfileScreen({navigation}: Props) {
         <Divider />
         <ListRow icon="info" label="API endpoint" value={getEnv().apiBaseUrl || '—'} />
         <Divider />
-        <ListRow
-          icon="logout"
-          label="Sign out"
-          danger
-          onPress={() => navigation.navigate('AccountOverview')}
-          accessibilityHint="Opens account actions"
-        />
+        {user ? (
+          <ListRow
+            icon="logout"
+            label="Sign out & account actions"
+            danger
+            onPress={() => navigation.navigate('AccountOverview')}
+            accessibilityHint="Opens account actions including sign out"
+          />
+        ) : (
+          <ListRow
+            icon="storefront"
+            label="Shopkeeper sign in / register your shop"
+            onPress={() => navigation.navigate('SignIn')}
+            accessibilityHint="Opens the shopkeeper sign-in screen"
+          />
+        )}
       </Card>
       <Text variant="micro" color="muted" align="center" style={styles.version}>
         Printelyx 0.1.0 · Android
@@ -97,6 +116,10 @@ export function ProfileScreen({navigation}: Props) {
 const styles = StyleSheet.create({
   identityCard: {
     marginTop: 8,
+  },
+  guestCard: {
+    marginTop: 12,
+    padding: 12,
   },
   identityRow: {
     flexDirection: 'row',

@@ -11,12 +11,10 @@ import {AppError} from '../core/errors';
 import {Logger} from '../core/logger';
 import {TokenStorage} from '../core/tokenStorage';
 import {ApiClient} from './api/client';
-import {AuthService} from './api/authService';
 import {ShopsService} from './api/shopsService';
 
 export interface AppServices {
   api: ApiClient;
-  auth: AuthService;
   shops: ShopsService;
   storage: TokenStorage;
   logger: Logger;
@@ -24,6 +22,7 @@ export interface AppServices {
 
 let services: AppServices | null = null;
 
+/** Register services. The token getter is wired separately (boot). */
 export function registerServices(next: AppServices): void {
   services = next;
 }

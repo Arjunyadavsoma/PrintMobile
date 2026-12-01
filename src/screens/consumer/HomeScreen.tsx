@@ -45,7 +45,7 @@ function greeting(): string {
 
 export function HomeScreen({navigation}: Props) {
   const theme = useTheme();
-  const user = useSessionStore(s => s.session?.user ?? null);
+  const user = useSessionStore(s => s.user ?? null);
   const locationStatus = useLocationStore(s => s.status);
   const coords = useLocationStore(s => s.coords);
   const requestLocation = useLocationStore(s => s.request);
@@ -79,7 +79,6 @@ export function HomeScreen({navigation}: Props) {
         <View>
           <Text variant="heading">
             {greeting()}
-            {user ? `, ${user.name.split(' ')[0]}` : ''}
           </Text>
           <Pressable
             onPress={() => requestLocation()}
@@ -100,7 +99,7 @@ export function HomeScreen({navigation}: Props) {
           onPress={() => navigation.navigate('ConsumerTabs', {screen: 'Profile'})}
           accessibilityRole="button"
           accessibilityLabel="Your profile">
-          <Avatar name={user?.name ?? 'Your account'} size={40} />
+          <Avatar name={user ? user.email.split('@')[0] ?? 'You' : 'You'} size={40} />
         </Pressable>
       </View>
       <Pressable

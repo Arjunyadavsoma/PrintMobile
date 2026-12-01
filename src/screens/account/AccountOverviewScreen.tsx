@@ -21,37 +21,18 @@ import {useSessionStore} from '../../stores/session';
 import {useAppStore} from '../../stores/app';
 import {getEnv} from '../../config/env';
 import {ServerSettingsDialog} from '../auth/ServerSettingsDialog';
-import {useSnackbar} from '../../design-system';
 
-const ROLE_LABELS = {consumer: 'Customer', merchant: 'Merchant', admin: 'Admin'} as const;
+const ROLE_LABELS = {owner: 'Shop owner', operator: 'Operator', staff: 'Shop staff', admin: 'Platform admin', customer: 'Customer'} as const;
 
 export function AccountOverviewScreen() {
   const theme = useTheme();
-  const {show: showSnackbar} = useSnackbar();
-  const session = useSessionStore(s => s.session);
+  const user = useSessionStore(s => s.user);
   const verified = useSessionStore(s => s.verified);
   const signOut = useSessionStore(s => s.signOut);
-  const resendEmailVerification = useSessionStore(s => s.resendEmailVerification);
+  // NOTE: the SaaS has no email-verification endpoint — nothing is faked.
   const apiConfigured = useAppStore(s => s.apiConfigured);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [serverDialogVisible, setServerDialogVisible] = useState(false);
-  const [resending, setResending] = useState(false);
-
-  const user = session?.user ?? null;
-
-  const resend = async () => {
-    setResending(true);
-    try {
-      await resendEmailVerification();
-      showSnackbar('Verification email sent. Check your inbox.', 'success');
-    } catch {
-      // Errors surface through the session store banner on other screens;
-      // here the snackbar is the feedback channel.
-      showSnackbar('Could not send the verification email. Try again.', 'error');
-    } finally {
-      setResending(false);
-    }
-  };
 
   return (
     <Screen>
@@ -68,31 +49,17 @@ export function AccountOverviewScreen() {
       ) : null}
       <Card style={styles.profileCard}>
         <View style={styles.profileRow}>
-          <Avatar name={user?.name ?? 'Printelyx User'} size={56} />
+          <Avatar name={user ? user.email.split('@')[0] ?? 'User' : 'Guest'} size={56} />
           <View style={styles.profileText}>
             <Text variant="heading" numberOfLines={1}>
-              {user?.name ?? 'Signed-in user'}
+              {user ? user.email.split('@')[0] ?? user.email : 'Not signed in'}
             </Text>
             <Text variant="caption" color="muted" numberOfLines={1}>
-              {user?.email ?? 'Profile unavailable offline'}
+              {user?.email ?? 'Not signed in'}
             </Text>
           </View>
           {user ? <StatusBadge label={ROLE_LABELS[user.role]} tone="brand" /> : null}
         </View>
-        {user && !user.emailVerified ? (
-          <>
-            <Divider />
-            <View style={styles.verifyRow}>
-              <View style={styles.verifyText}>
-                <Text variant="subheading">Email not verified</Text>
-                <Text variant="caption" color="secondary">
-                  Verify your email to secure account recovery.
-                </Text>
-              </View>
-              <Button label="Resend" variant="secondary" onPress={resend} loading={resending} block={false} />
-            </View>
-          </>
-        ) : null}
       </Card>
       <Card style={styles.rowsCard}>
         <ListRow
