@@ -102,8 +102,29 @@ export interface MerchantShopProfile {
   longitude: number | null;
 }
 
+/** Per-shop pricing rates (paise-per-page integers) — the SaaS ShopPricingConfigSchema (PATCH /shops/me). */
+export interface ShopPricingConfig {
+  bw_a4_per_page: number;
+  color_a4_per_page: number;
+  bw_a3_per_page: number;
+  color_a3_per_page: number;
+  bw_letter_per_page: number;
+  color_letter_per_page: number;
+  bw_legal_per_page: number;
+  color_legal_per_page: number;
+  /** Percent discount for double-sided printing (0-100). */
+  duplex_discount: number;
+  bulk_threshold: number;
+  bulk_discount_pct: number;
+  /** Minimum order value in paise. */
+  min_order_value: number;
+}
+
 export interface MerchantShopPatch {
   name?: string;
+  /** Pricing rates — REQUIRED for checkout-side file pricing (the SaaS
+   *  priceFileFromRecord validates this config before pricing any file). */
+  pricingConfig?: ShopPricingConfig;
   upiId?: string;
   address?: string;
   phone?: string;

@@ -209,7 +209,12 @@ export const ordersApi = {
     if (!result || typeof result.fileId !== 'string' || typeof result.status !== 'string') {
       throw new TypeError('Upload complete returned an invalid payload');
     }
-    return result as CompleteUploadResult;
+    // Phase 15.5 live fix: the SaaS complete route responds with UPPER-case
+    // statuses ('READY' | 'FAILED' — src/lib/pipeline/process.ts), while the
+    // app vocabulary and every other file surface (tracking, draft) are
+    // lower-case. Normalize at the API boundary so `=== 'failed'` guards
+    // like the chunk uploader's actually detect server-side failures.
+    return {...result, status: result.status.toLowerCase()} as CompleteUploadResult;
   },
 
   async cancelUploadSession(client: ApiClient, slug: string, uploadId: string): Promise<void> {
@@ -242,7 +247,16 @@ export const ordersApi = {
       urgent?: boolean;
     },
   ): Promise<Quote> {
-    const data = await client.post<unknown>(`/api/v1/s/${encodeURIComponent(slug)}/quote`, input);
+    // Phase 15.5 live fix: the SaaS quote schema REQUIRES `addonIds` (an
+    // array, no default) and `urgent` has a default — sending neither made
+    // every production quote request fail validation. Default them at the
+    // boundary so callers can keep the optional view.
+    const body = {
+      files: input.files,
+      addonIds: input.addonIds ?? [],
+      urgent: input.urgent ?? false,
+    };
+    const data = await client.post<unknown>(`/api/v1/s/${encodeURIComponent(slug)}/quote`, body);
     const quote = data as Partial<Quote> | null;
     if (!quote || typeof quote.totalPaise !== 'number') {
       throw new TypeError('Quote endpoint returned an invalid payload');
@@ -292,11 +306,29 @@ export const ordersApi = {
   /** Guest tracking — the 128-bit token in the path IS the credential. */
   async trackOrder(client: ApiClient, token: string): Promise<TrackedOrder> {
     const data = await client.get<unknown>(`/api/v1/o/${encodeURIComponent(token)}`);
-    const order = data as Partial<TrackedOrder> | null;
+    // Phase 15.5 live fix: the SaaS tracking route (orderTracking in
+    // src/lib/orders/order-flow.ts) returns a NESTED payload:
+    // {order: {...}, shop, files, tasks, upiIntentUrl, payment, events}.
+    // The app's TrackedOrder view is the same data flattened — adapt here so
+    // the guest tracking screen works against the real backend.
+    const payload = data as {
+      order?: Partial<TrackedOrder>;
+      shop?: TrackedOrder['shop'];
+      payment?: TrackedOrder['payment'];
+      files?: TrackedOrder['files'];
+      events?: TrackedOrder['events'];
+    } | null;
+    const order = payload?.order;
     if (!order || typeof order.id !== 'string') {
       throw new TypeError('Order tracking returned an invalid payload');
     }
-    return order as TrackedOrder;
+    return {
+      ...order,
+      shop: payload?.shop ?? null,
+      payment: payload?.payment ?? null,
+      files: payload?.files ?? [],
+      events: payload?.events ?? [],
+    } as TrackedOrder;
   },
 
   async orderTimeline(

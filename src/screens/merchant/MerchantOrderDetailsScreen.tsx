@@ -107,11 +107,18 @@ export function MerchantOrderDetailsScreen({navigation, route}: Props) {
     const services = getServices();
     runTransition(
       () =>
-        merchantApi.verifyPayment(services.api, orderId, {
-          action,
-          txnReference: txnReference.trim() === '' ? undefined : txnReference.trim(),
+        // Phase 15.6 live fix: for UTR-submitted UPI payments the order is in
+        // `payment_submitted` and the SaaS UI-facing path is CONFIRM-payment
+        // (verify-payment is the counter/off-platform path and 500s on
+        // payment_submitted orders). Customer checkout is UPI-first in this
+        // app, so confirm is the correct call; a supplied txnReference still
+        // lands in the audit trail via the reference field.
+        merchantApi.confirmPayment(services.api, orderId, {
+          action: action === 'verify' ? 'confirm' : 'reject',
+          method: 'upi',
+          reason: txnReference.trim() === '' ? undefined : txnReference.trim(),
         }),
-      action === 'verify' ? 'Payment verified' : 'Payment rejected',
+      action === 'verify' ? 'Payment confirmed' : 'Payment rejected',
     );
     setVerifySheet(false);
   };

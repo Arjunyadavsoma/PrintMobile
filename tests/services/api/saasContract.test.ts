@@ -197,12 +197,18 @@ test('ordersApi PRICES_CHANGED carries the fresh quote in details', async () => 
 
 test('ordersApi.trackOrder fetches guest tracking by token-in-path', async () => {
   const saas = new Saas();
+  // The REAL tracking payload is nested ({order, shop, files, tasks,
+  // upiIntentUrl, payment, events} — verified against the live SaaS in
+  // tests/live/customer-e2e.live.test.ts); trackOrder adapts it to the
+  // app's flat TrackedOrder view.
   saas.ok({
-    id: 'o1',
-    orderNumber: '4821',
-    status: 'awaiting_payment',
-    totalPaise: 9440,
-    pickupCode: '1234',
+    order: {
+      id: 'o1',
+      orderNumber: '4821',
+      status: 'awaiting_payment',
+      totalPaise: 9440,
+      pickupCode: '1234',
+    },
     shop: {name: 'Campus Print', address: 'Pune', phone: '1234', latitude: null, longitude: null},
     files: [],
     events: [],
