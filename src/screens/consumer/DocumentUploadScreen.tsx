@@ -7,6 +7,8 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {FlatList, StyleSheet, View} from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import DocumentPicker from 'react-native-document-picker';
+import {launchCamera} from 'react-native-image-picker';
+import {validateUploadFile} from '../../core/uploadValidation';
 import {
   Button,
   Card,
@@ -29,9 +31,6 @@ import {ConsumerStackParamList} from '../../navigation/types';
 
 type Props = NativeStackScreenProps<ConsumerStackParamList, 'DocumentUpload'>;
 
-/** Allowed upload types (product limit; the server re-validates). */
-const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
 interface PickedFile {
   uri: string;
@@ -104,6 +103,30 @@ export function DocumentUploadScreen({navigation, route}: Props) {
     [addDocument, removeDocument, setUploadError, setUploadProgress],
   );
 
+  const scanWithCamera = useCallback(async () => {
+    setPickerError(null);
+    try {
+      const result = await launchCamera({mediaType: 'photo', quality: 0.9});
+      const asset = result.assets?.[0];
+      if (!asset?.uri) {
+        return; // user cancelled
+      }
+      const fileName = asset.fileName ?? `scan-${Date.now()}.jpg`;
+      const size = asset.fileSize ?? 0;
+      const issue = validateUploadFile(fileName, size, asset.type);
+      if (issue !== null) {
+        setPickerError(issue);
+        return;
+      }
+      await processFile({uri: asset.uri, name: fileName, size, type: asset.type ?? 'image/jpeg'});
+    } catch (e) {
+      setPickerError(toAppError(e).message);
+    }
+  }, [processFile]);
+
+  const noop = () => undefined;
+  void noop;
+
   const pickDocuments = useCallback(async () => {
     setPickerError(null);
     try {
@@ -112,13 +135,9 @@ export function DocumentUploadScreen({navigation, route}: Props) {
         type: [DocumentPicker.types.pdf, DocumentPicker.types.images],
       })) as PickedFile[];
       for (const file of picked) {
-        const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-        if (!ALLOWED_EXTENSIONS.includes(extension)) {
-          setUploadError(`local-${file.name}-${file.size}`, `"${file.name}": only PDF, JPG and PNG files are supported.`);
-          continue;
-        }
-        if (file.size > MAX_FILE_BYTES) {
-          setUploadError(`local-${file.name}-${file.size}`, `"${file.name}" is larger than the 25 MB limit.`);
+        const issue = validateUploadFile(file.name, file.size, file.type);
+        if (issue !== null) {
+          setPickerError(issue);
           continue;
         }
         await processFile(file);
@@ -130,7 +149,7 @@ export function DocumentUploadScreen({navigation, route}: Props) {
       }
       setPickerError(err.message);
     }
-  }, [processFile, setUploadError]);
+  }, [processFile]);
 
   const retryDocument = useCallback(
     async (documentId: string) => {
@@ -177,7 +196,10 @@ export function DocumentUploadScreen({navigation, route}: Props) {
         <Text variant="body" color="secondary" style={styles.intro}>
           Add PDFs or photos. Page counts are verified by the print shop's server after upload.
         </Text>
-        <Button label="Add documents" icon="add" onPress={pickDocuments} loading={pending} />
+        <View style={styles.addActionRow}>
+          <Button label="Add documents" icon="add" onPress={pickDocuments} loading={pending} style={styles.addButtons} />
+          <Button label="Scan" icon="photo-camera" variant="secondary" onPress={scanWithCamera} disabled={pending} style={styles.addButtons} />
+        </View>
         {pickerError ? (
           <Card elevation="none" style={[styles.errorCard, {backgroundColor: theme.palette.semantic.dangerSoft}]}>
             <Text variant="caption" style={{color: theme.palette.semantic.danger}}>
@@ -270,6 +292,13 @@ const styles = StyleSheet.create({
   body: {
     flex: 1,
     marginTop: 16,
+  },
+  addActionRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  addButtons: {
+    flex: 1,
   },
   intro: {
     marginBottom: 16,
