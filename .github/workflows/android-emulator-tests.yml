@@ -15,7 +15,11 @@ jobs:
     name: Instrumented tests (API 34 emulator)
     # KVM-enabled larger runner; see docs/android/RELEASE_BLOCKERS.md RE-02.
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Worst case is software emulation (no KVM on the runner): API-34 x86_64
+    # boots in up to ~30 min under TCG, so the job needs a 90-minute budget
+    # and an 1800 s emulator boot timeout (the 600 s default timed out on
+    # run 46671716623, which the runner executed with -accel off).
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -23,6 +27,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Make KVM accessible to the runner user (standard GitHub fix)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || true
 
       - uses: actions/setup-java@v4
         with:
@@ -37,6 +48,7 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
+          emulator-boot-timeout: 1800
           script: |
             # Real RN instrumentation: metro on the host + adb reverse so the
             # debug build actually loads the JS bundle on the emulator.
