@@ -16,7 +16,6 @@ import {LIVE, LIVE_BASE, SEED, liveClient, loginClient, createLiveOrder, makeUtr
 import {devicesApi} from '../../src/services/api/saas/devicesApi';
 import {merchantApi} from '../../src/services/api/saas/merchantApi';
 import {ordersApi} from '../../src/services/api/saas/ordersApi';
-import {buildPdf} from './pdfBuilder';
 
 async function deviceFetch(path: string, deviceToken: string, init?: RequestInit): Promise<Response> {
   return fetch(`${LIVE_BASE}${path}`, {
