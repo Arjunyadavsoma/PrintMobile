@@ -5,7 +5,7 @@
  */
 import React, {useEffect, useState} from 'react';
 import {Button, Dialog, TextInput, useSnackbar} from '../../design-system';
-import {getEnv, isValidHttpUrl, setRuntimeApiBaseUrl} from '../../config/env';
+import {getEnv, getEnvironmentMode, isValidHttpUrl, productionUrlRejectionReason, setRuntimeApiBaseUrl} from '../../config/env';
 import {bootstrapApp} from '../../services/boot';
 import {persistApiBaseUrl} from '../../services/storage/settings';
 import {useAppStore} from '../../stores/app';
@@ -28,6 +28,17 @@ export function ServerSettingsDialog({visible, onClose}: {visible: boolean; onCl
     const trimmed = url.trim();
     if (trimmed !== '' && !isValidHttpUrl(trimmed)) {
       setIssue('Enter a valid http(s) URL, e.g. https://api.example.com');
+      return;
+    }
+    // Release builds enforce the production rules — give the exact reason.
+    const productionReason =
+      getEnvironmentMode() === 'production' && trimmed !== '' ? productionUrlRejectionReason(trimmed) : null;
+    if (productionReason === 'not-https') {
+      setIssue('Release builds require HTTPS server addresses.');
+      return;
+    }
+    if (productionReason === 'private-host') {
+      setIssue('Release builds cannot use localhost or LAN addresses.');
       return;
     }
     setSaving(true);

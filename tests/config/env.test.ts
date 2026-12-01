@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {getEnv, isApiConfigured, isValidHttpUrl, setRuntimeApiBaseUrl} from '../../src/config/env';
+import {
+  ENVIRONMENT_PRESETS,
+  getEnvironmentMode,
+  getEnv,
+  isApiConfigured,
+  isProductionSafeUrl,
+  isValidHttpUrl,
+  productionUrlRejectionReason,
+  setEnvironmentMode,
+  setRuntimeApiBaseUrl,
+} from '../../src/config/env';
 
 test('environment defaults', () => {
   setRuntimeApiBaseUrl(null);
@@ -35,4 +45,72 @@ test('isValidHttpUrl', () => {
   assert.equal(isValidHttpUrl('http://localhost:3000'), true);
   assert.equal(isValidHttpUrl('https://api.example.com/v1'), true);
   assert.equal(isValidHttpUrl('api.example.com'), false);
+});
+
+// ---------------------------------------------------------------------------
+// Phase 15.1: build-channel environment enforcement.
+// The default mode is the FAIL-SAFE 'production' — release builds must never
+// silently talk cleartext HTTP or reach loopback/private LAN hosts.
+// ---------------------------------------------------------------------------
+
+test('environment mode defaults to production (fail-safe)', () => {
+  assert.equal(getEnvironmentMode(), 'production');
+});
+
+test('production mode rejects cleartext and private-host URLs', () => {
+  setEnvironmentMode('production');
+  setRuntimeApiBaseUrl(null);
+  // Public HTTPS host: accepted.
+  assert.equal(setRuntimeApiBaseUrl('https://api.printelyx.example'), true);
+  // Cleartext HTTP anywhere: rejected.
+  assert.equal(setRuntimeApiBaseUrl('http://api.printelyx.example'), false);
+  // Loopback / LAN hosts — even over HTTPS — can never be production.
+  assert.equal(setRuntimeApiBaseUrl('https://localhost:3000'), false);
+  assert.equal(setRuntimeApiBaseUrl('http://localhost:3000'), false);
+  assert.equal(setRuntimeApiBaseUrl('http://10.0.2.2:3000'), false);
+  assert.equal(setRuntimeApiBaseUrl('http://10.0.2.2:3000'), false);
+  assert.equal(setRuntimeApiBaseUrl('http://192.168.1.10:3000'), false);
+  assert.equal(setRuntimeApiBaseUrl('https://172.16.0.1'), false);
+  assert.equal(setRuntimeApiBaseUrl('https://172.31.255.255'), false);
+  assert.equal(setRuntimeApiBaseUrl('http://169.254.1.1'), false);
+  assert.equal(setRuntimeApiBaseUrl('https://[::1]'), false);
+  // A rejected value must not clobber the accepted one.
+  assert.equal(getEnv().apiBaseUrl, 'https://api.printelyx.example');
+  setRuntimeApiBaseUrl(null);
+});
+
+test('development mode accepts the documented dev presets', () => {
+  setEnvironmentMode('development');
+  setRuntimeApiBaseUrl(null);
+  assert.equal(setRuntimeApiBaseUrl(ENVIRONMENT_PRESETS.emulator), true);
+  assert.equal(setRuntimeApiBaseUrl(ENVIRONMENT_PRESETS.device), true);
+  // Development is still strict about malformed input.
+  assert.equal(setRuntimeApiBaseUrl('not a url'), false);
+  // Restore the fail-safe default for any later test.
+  setEnvironmentMode('production');
+  setRuntimeApiBaseUrl(null);
+});
+
+test('productionUrlRejectionReason reports the exact violation', () => {
+  assert.equal(productionUrlRejectionReason('http://api.example.com'), 'not-https');
+  assert.equal(productionUrlRejectionReason('https://localhost:3000'), 'private-host');
+  assert.equal(productionUrlRejectionReason('https://10.0.0.1'), 'private-host');
+  assert.equal(productionUrlRejectionReason('not a url'), 'invalid');
+  assert.equal(productionUrlRejectionReason('https://api.printelyx.example'), null);
+});
+
+test('production preset is production-safe (HTTPS, public host)', () => {
+  // A release build must be able to use the documented production endpoint.
+  assert.equal(isProductionSafeUrl(ENVIRONMENT_PRESETS.production), true);
+  assert.equal(ENVIRONMENT_PRESETS.production.startsWith('https://'), true);
+  // None of the dev presets may pass production safety.
+  assert.equal(isProductionSafeUrl(ENVIRONMENT_PRESETS.emulator), false);
+  assert.equal(isProductionSafeUrl(ENVIRONMENT_PRESETS.device), false);
+});
+
+test('production mode persists across setRuntimeApiBaseUrl(null)', () => {
+  setEnvironmentMode('production');
+  setRuntimeApiBaseUrl(null);
+  assert.equal(isApiConfigured(), false);
+  assert.equal(getEnvironmentMode(), 'production');
 });
