@@ -74,3 +74,20 @@ test suites, not as a server runtime). **A live end-to-end run is therefore
 not possible in this sandbox** — it requires a deployed/staging SaaS endpoint
 (only external blocker; the Android app is fully wired for it via the
 in-app Server setting).
+
+## 6. CI build evidence (the authoritative artifact producer)
+
+| Run | Workflow | Trigger | Result |
+|---|---|---|---|
+| 46647629277 | android-ci | push `9c47fd2` (phase-14-final) | **success** (103/103 tests + typecheck + lint) |
+| 46656750906 | android-release | tag `v0.14.0` | **failure in 33 s** — root cause: `org.gradle.java.home` had been committed with a sandbox-only JDK path (invalid on runners); fixed in `ca869fd` (property removed; sandbox exports JAVA_HOME via `.tools/env.sh` instead) |
+| 46657715331 | android-release | tag `v0.14.1` (commit `ca869fd`) | **in progress at report time** — produces debug APK + release AAB/APK with the repo's full configuration (new architecture, all ABIs) on standard runners |
+
+Local sandbox (9.9 GB disk / 4 GB RAM): every build stage through
+`:app:configureCMakeDebug[arm64-v8a]` was executed for real (configuration,
+autolinking, codegen, Kotlin/Java compilation, resources, AAR metadata);
+the NDK install transient (zip 0.75 GB + extraction 2.0 GB) exceeds the disk
+even after reclaiming every safe byte (~2.6 GB: audit clones, npm/puppeteer
+caches, JDK/Node distro extras, platform-tools, archives) — the full native
+build therefore runs in CI, which is exactly what `android-release.yml` is
+for. No success was claimed that was not observed.

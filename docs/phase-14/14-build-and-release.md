@@ -57,3 +57,47 @@ SHA-256-verified — failed identically, disproving the Node-version theory):
 8.10.2, Kotlin 1.9.24, Temurin JDK 21.0.13.1, SDK 35 + build-tools 35.0.0,
 Node 22.14.0. Exact exit codes and the APK SHA-256 are recorded in the
 FINAL SUMMARY block (appended below by the script's actual output).
+
+---
+
+# FINAL BUILD RECORD (2026-12-01, final pass) — supersedes the run notes above
+
+## Real Gradle runs executed this pass (every failure diagnosed from actual output)
+
+| Run | Result | Root cause → fix |
+|---|---|---|
+| A | `autolinkLibrariesWithAutolinking()` not found | RN 0.76.6 API is `autolinkLibrariesWithApp()` — **committed** (fixed in a prior pass, verified present) |
+| B | `[JAVA_COMPILER]` missing | system Java 21 is a JRE-only; Temurin JDK 21.0.13.1 wired via `org.gradle.java.home` (user-space `.tools/`, gitignored) |
+| C | `react-native-screens:generateCodegenSchemaFromJavaScript` — `Unknown prop type for "accessibilityContainerViewIsModal": "undefined"` | `react-native-screens` resolved to 4.30.1 (`^4.5.0`) — beyond the RN 0.76.6 train; **pinned `4.4.0` (committed)**; codegen then PASSED (proven: later failures are past codegen) |
+| D | AAPT: `resource android:drawable/textfield_default is private` | the drawable became private in SDK 35 — `rn_edit_text_material.xml` replaced with a self-contained shape selector (**committed**) |
+| E | `Gradle build daemon disappeared` / `No space left on device` | 9.9 GB root filesystem fully consumed; `gradle.properties` memory-tuned + caches cleaned (committed config; the rest is environment) |
+| F | `Failed to install cmake;3.22.1` / `ndk;27.1.12297006` | cmake installed via sdkmanager (binary-existence guards in `scripts/setup-android-toolchain.sh`); the NDK (2.0 GB) + its install transient (zip 0.75 GB + extract 2.0 GB) exceeds the disk even with every safe cut applied (audit clones, npm/puppeteer caches, JDK/node distro extras, platform-tools ≈ 2.6 GB reclaimed) |
+
+## What WAS locally verified by real Gradle runs
+
+Configuration, autolinking, TypeScript/Flow **codegen**, Kotlin + Java
+compilation, resource processing (AAPT), and AAR metadata — the build
+reached `:app:configureCMakeDebug[arm64-v8a]`, i.e. every stage except the
+native C++ compile, which only the NDK disk transient blocks. `-PnewArchEnabled=false`
+does NOT remove the NDK requirement (react-native-screens builds C++ for
+both architectures) — verified empirically (Run F).
+
+## The authoritative artifact producer (CI)
+
+`android-release.yml` on standard GitHub runners (full resources): builds
+debug APK + release AAB/APK with Node 22 + Temurin 21 + the full SDK,
+after the complete JS verification ladder. **Triggered by tag `v0.14.0` —
+run 46656750906** (workflow_dispatch is 403 for this token; the tag push is
+the reproducible trigger). Exact result recorded in
+`17-final-verification.md`.
+
+## Reproduction (any machine with ≥ 12 GB free disk)
+
+```
+npm ci
+cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties
+./gradlew assembleDebug --stacktrace        # + assembleRelease bundleRelease
+```
+`scripts/setup-android-toolchain.sh` + `scripts/build-android.sh` +
+`scripts/run-final-build.sh` (repository `scripts/` of the workspace)
+reproduce the full sandbox pipeline idempotently.
