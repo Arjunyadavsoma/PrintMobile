@@ -1,6 +1,7 @@
 /**
- * Merchant order queue (C2): status tabs in lifecycle order, order cards
- * with prominent primary actions, honest per-tab empty states.
+ * Merchant order queue (real contract, Phase 14.9):
+ * `GET /api/v1/shops/me/orders?status=&limit=&offset=` — statuses are the
+ * real 13-value machine; every action opens the order details screen.
  */
 import React, {useCallback, useEffect, useState} from 'react';
 import {FlatList, StyleSheet, View} from 'react-native';
@@ -11,7 +12,6 @@ import {
   EmptyState,
   ErrorState,
   ListSkeleton,
-  OrderCard,
   Screen,
   StatusBadge,
   Tabs,
@@ -19,10 +19,9 @@ import {
   Text,
 } from '../../design-system';
 import {toAppError} from '../../core/errors';
+import {formatPaiseAsINR, OrderStatus, normalizeOrderStatus} from '../../services/api/saas/types';
+import {merchantApi, MerchantOrder} from '../../services/api/saas/merchantApi';
 import {getServices} from '../../services/registry';
-import {merchantApi, MerchantOrder} from '../../services/api/merchant';
-import {ORDER_QUEUE_TABS, ORDER_STATUS_LABELS} from '../../design-system';
-import {normalizeOrderStatus} from '../../core/types';
 import {CompositeScreenProps} from '@react-navigation/native';
 import {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
@@ -33,26 +32,51 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<MerchantStackParamList>
 >;
 
-type QueueTab = (typeof ORDER_QUEUE_TABS)[number];
+type QueueTab = OrderStatus | 'all';
 
-const TABS: TabItem<QueueTab>[] = ORDER_QUEUE_TABS.map(status => ({
-  value: status,
-  label: status === 'all' ? 'All' : ORDER_STATUS_LABELS[status],
-}));
+const TABS: TabItem<QueueTab>[] = [
+  {value: 'awaiting_payment', label: 'Unpaid'},
+  {value: 'payment_submitted', label: 'Under review'},
+  {value: 'paid', label: 'Paid'},
+  {value: 'printing', label: 'Printing'},
+  {value: 'ready', label: 'Ready'},
+  {value: 'all', label: 'All'},
+];
+
+const STATUS_LABELS: Record<string, string> = {
+  draft: 'Draft',
+  awaiting_payment: 'Awaiting payment',
+  payment_submitted: 'Payment under review',
+  paid: 'Paid',
+  queued: 'Queued',
+  printing: 'Printing',
+  partially_printed: 'Partially printed',
+  ready: 'Ready for pickup',
+  collected: 'Collected',
+  paid_on_pickup: 'Paid on pickup',
+  cancelled: 'Cancelled',
+  failed: 'Failed',
+  expired: 'Expired',
+  unknown: 'Status unavailable',
+  all: 'All',
+};
 
 export function MerchantOrdersScreen({navigation}: Props) {
-  const [tab, setTab] = useState<QueueTab>('pending');
-  const [items, setItems] = useState<MerchantOrder[]>([]);
+  const [tab, setTab] = useState<QueueTab>('awaiting_payment');
+  const [orders, setOrders] = useState<MerchantOrder[]>([]);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-
   const load = useCallback(async () => {
     try {
       const services = getServices();
-      const page = await merchantApi.listOrders(services.api, {status: tab, limit: 30});
-      setItems(page.items);
+      const result = await merchantApi.listOrders(services.api, {
+        status: tab === 'all' ? undefined : tab,
+        limit: 50,
+        offset: 0,
+      });
+      setOrders(result.orders);
       setPhase('ready');
       setError(null);
     } catch (e) {
@@ -65,24 +89,22 @@ export function MerchantOrdersScreen({navigation}: Props) {
     load();
   }, [load]);
 
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
-
   return (
     <Screen scroll={false}>
       <View style={styles.header}>
         <Text variant="title">Order queue</Text>
-        <Button label="Refresh" variant="ghost" icon="refresh" onPress={refresh} block={false} />
+        <Button label="Refresh" variant="ghost" icon="refresh" onPress={load} block={false} />
       </View>
       <Tabs tabs={TABS} active={tab} onSelect={setTab} />
       <FlatList
-        data={items}
+        data={orders}
         keyExtractor={order => order.id}
         refreshing={refreshing}
-        onRefresh={refresh}
+        onRefresh={async () => {
+          setRefreshing(true);
+          await load();
+          setRefreshing(false);
+        }}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           phase === 'loading' ? (
@@ -95,54 +117,32 @@ export function MerchantOrdersScreen({navigation}: Props) {
             <EmptyState
               icon="inbox"
               title="No orders in this view"
-              message={tab === 'pending' ? 'New orders will appear here as customers place them.' : 'Nothing in this state right now.'}
+              message="This status has nothing right now — pull to refresh."
             />
           )
         }
         renderItem={({item}) => {
           const status = normalizeOrderStatus(item.status);
-          const primaryAction = () => {
-            switch (status) {
-              case 'pending':
-                return {label: 'Review order', tone: 'primary' as const};
-              case 'accepted':
-                return {label: 'Start printing', tone: 'primary' as const};
-              case 'processing':
-                return {label: 'Mark ready', tone: 'primary' as const};
-              case 'ready':
-                return {label: 'Mark completed', tone: 'primary' as const};
-              default:
-                return null;
-            }
-          };
-          const action = primaryAction();
           return (
-            <Card style={styles.orderCard}>
-              <OrderCard
-                order={{
-                  id: item.id,
-                  reference: item.reference,
-                  shopName: item.customerName ?? 'Customer',
-                  status: item.status,
-                  paymentStatus: item.paymentStatus,
-                  documentCount: item.items.length,
-                  pageCount: item.items.reduce((sum, entry) => sum + (entry.pageCount ?? 0), 0),
-                  totalAmount: item.totalAmount ? `${item.totalAmount} ${item.currency ?? ''}`.trim() : null,
-                  updatedAt: item.updatedAt,
-                }}
-                onPress={() => navigation.navigate('MerchantOrderDetails', {orderId: item.id})}
-              />
+            <Card style={styles.orderCard} onPress={() => navigation.navigate('MerchantOrderDetails', {orderId: item.id})}>
+              <View style={styles.cardHeader}>
+                <View style={styles.cardText}>
+                  <Text variant="subheading" numberOfLines={1}>
+                    {item.tokenNumber ? `${item.tokenNumber} · ` : ''}
+                    {item.orderNumber ? `#${item.orderNumber}` : 'Order'}
+                  </Text>
+                  <Text variant="caption" color="muted" numberOfLines={1}>
+                    {item.customerName ?? item.customerPhone ?? 'Guest customer'} ·{' '}
+                    {item.urgent ? 'URGENT · ' : ''}
+                    {item.placedAt ?? item.createdAt}
+                  </Text>
+                </View>
+                <Text variant="subheading">{formatPaiseAsINR(item.totalAmountPaise)}</Text>
+              </View>
               <Divider />
-              <View style={styles.actionRow}>
-                {status === 'pending' ? <StatusBadge label="Needs review" tone="warning" /> : null}
-                {action ? (
-                  <Button
-                    label={action.label}
-                    variant={action.tone}
-                    block={false}
-                    onPress={() => navigation.navigate('MerchantOrderDetails', {orderId: item.id})}
-                  />
-                ) : null}
+              <View style={styles.badgeRow}>
+                <StatusBadge label={STATUS_LABELS[status] ?? status} tone={status === 'awaiting_payment' ? 'warning' : status === 'ready' || status === 'collected' ? 'success' : status === 'cancelled' || status === 'failed' ? 'danger' : 'info'} />
+                {item.pickupCode ? <Text variant="caption" color="muted">pickup {item.pickupCode}</Text> : null}
               </View>
             </Card>
           );
@@ -170,10 +170,18 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 12,
   },
-  actionRow: {
+  cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 12,
+  },
+  cardText: {
+    flex: 1,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingTop: 12,
   },
 });

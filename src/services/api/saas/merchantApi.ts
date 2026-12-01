@@ -116,7 +116,7 @@ export interface MerchantShopPatch {
   isActive?: boolean;
   acceptingOrders?: boolean;
   fullAddress?: string;
-  city?: string;
+  city?: string | null;
   state?: string;
   pincode?: string;
   latitude?: number;
@@ -277,6 +277,52 @@ export const merchantApi = {
       throw new TypeError('Job resolve returned an invalid payload');
     }
     return result as {jobId: string; status: string; resolvedAt: string; message: string};
+  },
+
+  /** Gateway webhook outcomes for this shop (tenant-scoped). */
+  async listPaymentEvents(
+    client: ApiClient,
+    query: {limit?: number; offset?: number} = {},
+  ): Promise<
+    Array<{
+      id: string;
+      eventType: string;
+      provider: string;
+      merchantOrderId: string | null;
+      providerTransactionId: string | null;
+      processingStatus: string;
+      signatureValid: boolean;
+      receivedAt: string;
+      processedAt: string | null;
+      errorMessage: string | null;
+      amountPaise: number | null;
+      currency: string | null;
+      orderNumber: string | null;
+    }>
+  > {
+    const data = await client.get<unknown>('/api/v1/shops/me/payment-events', {limit: query.limit, offset: query.offset});
+    const rows = Array.isArray(data) ? data : (data as {items?: unknown[]}).items;
+    if (!rows || !Array.isArray(rows)) {
+      throw new TypeError('Payment events returned an invalid payload');
+    }
+    return rows.map(row => {
+      const event = row as Record<string, unknown>;
+      return {
+        id: typeof event.id === 'string' ? event.id : '',
+        eventType: typeof event.eventType === 'string' ? event.eventType : '',
+        provider: typeof event.provider === 'string' ? event.provider : '',
+        merchantOrderId: typeof event.merchantOrderId === 'string' ? event.merchantOrderId : null,
+        providerTransactionId: typeof event.providerTransactionId === 'string' ? event.providerTransactionId : null,
+        processingStatus: typeof event.processingStatus === 'string' ? event.processingStatus : '',
+        signatureValid: event.signatureValid === true,
+        receivedAt: typeof event.receivedAt === 'string' ? event.receivedAt : '',
+        processedAt: typeof event.processedAt === 'string' ? event.processedAt : null,
+        errorMessage: typeof event.errorMessage === 'string' ? event.errorMessage : null,
+        amountPaise: typeof event.amountPaise === 'number' ? event.amountPaise : null,
+        currency: typeof event.currency === 'string' ? event.currency : null,
+        orderNumber: typeof event.orderNumber === 'string' ? event.orderNumber : null,
+      };
+    });
   },
 
   /** Confirm a file page count (sets source shopkeeper_confirmed + reprices). */

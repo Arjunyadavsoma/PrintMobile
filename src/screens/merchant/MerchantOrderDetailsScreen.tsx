@@ -1,17 +1,16 @@
 /**
- * Merchant order details (C3 + C4): full order information, secure
- * presigned document downloads, configuration, payment verification,
- * timeline, and server-validated status transitions (accept / reject with
- * reason / start / ready / complete). Cross-shop orders fail with the
- * server's authorization error — never rendered as data.
+ * Merchant order details (real contract, Phase 14.9): order + files from
+ * `GET /api/v1/shops/me/orders/[id]`, server-validated transitions
+ * (`/start`, `/print`, `/ready`, `/complete`, `/cancel` owner-only,
+ * `/verify-payment` owner-only manual UPI verification). Every transition
+ * is confirmed by the server; invalid ones surface the server's error.
  */
 import React, {useCallback, useEffect, useState} from 'react';
-import {Linking, StyleSheet, View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {
   BottomSheet,
   Button,
   Card,
-  ConfirmationDialog,
   Divider,
   ErrorState,
   IconButton,
@@ -20,44 +19,55 @@ import {
   StatusBadge,
   Text,
   TextInput,
-  Timeline,
-  TimelineEvent,
   TopAppBar,
   useSnackbar,
   useTheme,
 } from '../../design-system';
 import {toAppError} from '../../core/errors';
-import {ORDER_STATUS_LABELS, orderStatusTone, paymentStatusTone} from '../../design-system';
+import {formatPaiseAsINR, OrderStatus, normalizeOrderStatus} from '../../services/api/saas/types';
+import {merchantApi, MerchantOrder, MerchantOrderFile} from '../../services/api/saas/merchantApi';
 import {getServices} from '../../services/registry';
-import {merchantApi, MerchantOrder} from '../../services/api/merchant';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {MerchantStackParamList} from '../../navigation/types';
 
 type Props = NativeStackScreenProps<MerchantStackParamList, 'MerchantOrderDetails'>;
 
-const TIMELINE_LABELS: Record<string, string> = {
-  pending: 'Order placed',
-  accepted: 'Accepted by the shop',
-  processing: 'Printing',
+const STATUS_LABELS: Partial<Record<OrderStatus | 'unknown', string>> = {
+  awaiting_payment: 'Awaiting payment',
+  payment_submitted: 'Payment under review',
+  paid: 'Paid',
+  queued: 'Queued',
+  printing: 'Printing',
+  partially_printed: 'Partially printed',
   ready: 'Ready for pickup',
-  completed: 'Picked up',
-  rejected: 'Rejected by the shop',
+  collected: 'Collected',
   cancelled: 'Cancelled',
-  unknown: 'Status update',
+  failed: 'Failed',
+  expired: 'Expired',
+  unknown: 'Status unavailable',
 };
+
+function paymentLabel(order: MerchantOrder): string {
+  if (order.paidAt) {
+    return `Paid ${order.paidAt}${order.paymentUtr ? ` · UTR ${order.paymentUtr}` : ''}`;
+  }
+  if (order.status === 'payment_submitted') {
+    return `Payment under review${order.paymentUtr ? ` · UTR ${order.paymentUtr}` : ''}`;
+  }
+  return 'Not paid yet';
+}
 
 export function MerchantOrderDetailsScreen({navigation, route}: Props) {
   const theme = useTheme();
   const {show: showSnackbar} = useSnackbar();
   const orderId = route.params?.orderId ?? '';
-  const [order, setOrder] = useState<MerchantOrder | null>(null);
+  const [order, setOrder] = useState<(MerchantOrder & {files?: MerchantOrderFile[]}) | null>(null);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [rejectSheet, setRejectSheet] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
-  const [confirmAction, setConfirmAction] = useState<'processing' | 'ready' | 'completed' | null>(null);
+  const [verifySheet, setVerifySheet] = useState(false);
+  const [txnReference, setTxnReference] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -77,49 +87,33 @@ export function MerchantOrderDetailsScreen({navigation, route}: Props) {
   }, [load]);
 
   const runTransition = useCallback(
-    async (action: () => Promise<MerchantOrder>, successMessage: string) => {
+    async (action: () => Promise<unknown>, message: string) => {
       setBusy(true);
       setTransitionError(null);
       try {
-        const updated = await action();
-        setOrder(updated);
-        showSnackbar(successMessage, 'success');
+        await action();
+        showSnackbar(message, 'success');
+        await load();
       } catch (e) {
         setTransitionError(toAppError(e).message);
       } finally {
         setBusy(false);
       }
     },
-    [showSnackbar],
+    [load, showSnackbar],
   );
 
-  const accept = () => runTransition(() => {
+  const verifyPayment = (action: 'verify' | 'reject') => {
     const services = getServices();
-    return merchantApi.acceptOrder(services.api, orderId);
-  }, 'Order accepted');
-
-  const reject = () => {
-    if (rejectReason.trim() === '') {
-      return;
-    }
-    setRejectSheet(false);
-    runTransition(() => {
-      const services = getServices();
-      return merchantApi.rejectOrder(services.api, orderId, rejectReason.trim());
-    }, 'Order rejected');
-  };
-
-  const advance = () => {
-    if (!confirmAction || !order) {
-      return;
-    }
-    const action = confirmAction;
-    const message = action === 'processing' ? 'Printing started' : action === 'ready' ? 'Marked ready for pickup' : 'Order completed';
-    setConfirmAction(null);
-    runTransition(() => {
-      const services = getServices();
-      return merchantApi.updateOrderStatus(services.api, orderId, action);
-    }, message);
+    runTransition(
+      () =>
+        merchantApi.verifyPayment(services.api, orderId, {
+          action,
+          txnReference: txnReference.trim() === '' ? undefined : txnReference.trim(),
+        }),
+      action === 'verify' ? 'Payment verified' : 'Payment rejected',
+    );
+    setVerifySheet(false);
   };
 
   if (phase === 'loading') {
@@ -140,15 +134,8 @@ export function MerchantOrderDetailsScreen({navigation, route}: Props) {
     );
   }
 
-  const timeline: TimelineEvent[] =
-    order.timeline.length > 0
-      ? order.timeline.map((event, index, all) => ({
-          title: TIMELINE_LABELS[event.status] ?? 'Status update',
-          time: event.at,
-          caption: event.note ?? undefined,
-          state: index === all.length - 1 ? 'current' : 'done',
-        }))
-      : [{title: TIMELINE_LABELS[order.status] ?? 'Status update', time: order.updatedAt, state: 'current'}];
+  const files = order.files ?? [];
+  const status = normalizeOrderStatus(order.status);
 
   return (
     <Screen refresh refreshing={false} onRefresh={load} padded={false}>
@@ -157,95 +144,51 @@ export function MerchantOrderDetailsScreen({navigation, route}: Props) {
         <IconButton icon="refresh" label="Refresh order" onPress={load} />
       </View>
       <View style={styles.inner}>
-        <Text variant="title">{order.reference}</Text>
+        <Text variant="title">
+          {order.tokenNumber ? `${order.tokenNumber} · ` : ''}
+          Order #{order.orderNumber ?? order.id.slice(0, 8)}
+        </Text>
         <View style={styles.badgeRow}>
           <StatusBadge
-            label={order.status === 'unknown' ? 'Status unavailable' : ORDER_STATUS_LABELS[order.status]}
-            tone={orderStatusTone(order.status)}
+            label={STATUS_LABELS[status] ?? order.status}
+            tone={status === 'ready' || status === 'collected' || status === 'paid' ? 'success' : status === 'cancelled' || status === 'failed' || status === 'expired' ? 'danger' : status === 'awaiting_payment' ? 'warning' : 'info'}
           />
-          <StatusBadge
-            label={order.paymentStatus === 'unknown' ? 'Payment unknown' : `Payment ${order.paymentStatus}`}
-            tone={paymentStatusTone(order.paymentStatus)}
-          />
+          {order.urgent ? <StatusBadge label="Urgent" tone="danger" /> : null}
         </View>
         <Text variant="caption" color="muted" style={styles.meta}>
-          {order.customerName ?? 'Customer'}
-          {order.customerPhone ? ` · ${order.customerPhone}` : ''} · {order.updatedAt}
+          {order.customerName ?? order.customerPhone ?? 'Guest customer'}
+          {` · ${order.placedAt ?? order.createdAt}`} · {paymentLabel(order)}
         </Text>
-
-        <Card style={styles.card}>
-          <Text variant="subheading">Documents</Text>
-          {order.documents.map(doc => (
-            <View key={doc.documentId} style={styles.docRow}>
-              <View style={styles.docText}>
-                <Text variant="body" numberOfLines={1}>
-                  {doc.fileName}
-                </Text>
-                <Text variant="caption" color="muted">
-                  {doc.pageCount ?? '…'} pages
-                </Text>
-              </View>
-              {doc.downloadUrl ? (
-                <Button
-                  label="Open"
-                  variant="secondary"
-                  block={false}
-                  onPress={() => Linking.openURL(doc.downloadUrl ?? '').catch(() => undefined)}
-                />
-              ) : (
-                <Text variant="caption" color="muted">
-                  No link
-                </Text>
-              )}
-            </View>
-          ))}
-          {order.documents.length === 0 ? (
-            <Text variant="caption" color="muted">
-              No document records attached to this order.
+        {order.notes ? (
+          <Card elevation="none" style={styles.card}>
+            <Text variant="caption" color="secondary">
+              Customer note: {order.notes}
             </Text>
-          ) : null}
-          <Text variant="micro" color="muted" style={styles.docNote}>
-            Download links are issued by the server, are short-lived, and are not stored by the app.
-          </Text>
-        </Card>
+          </Card>
+        ) : null}
 
         <Card style={styles.card}>
-          <Text variant="subheading">Configuration & price</Text>
-          {order.items.map(item => (
-            <View key={item.documentId} style={styles.docRow}>
-              <View style={styles.docText}>
+          <Text variant="subheading">Files ({files.length})</Text>
+          {files.map(file => (
+            <View key={file.id} style={styles.fileRow}>
+              <View style={styles.fileText}>
                 <Text variant="body" numberOfLines={1}>
-                  {item.fileName}
+                  {file.filename}
                 </Text>
                 <Text variant="caption" color="muted">
-                  {item.pageCount ?? '…'} pages · {item.copies}× {item.paperSize.toUpperCase()} ·{' '}
-                  {item.colorMode === 'bw' ? 'B&W' : item.colorMode === 'color' ? 'color' : 'mixed'} ·{' '}
-                  {item.sides === 'double' ? 'double-sided' : 'single-sided'}
+                  {file.pageCount ?? '…'} pages · {file.copies}× {file.paperSize.toUpperCase()} ·{' '}
+                  {file.colorMode === 'color' ? 'color' : file.colorMode === 'mixed' ? 'mixed' : 'B&W'}
                 </Text>
               </View>
+              <Text variant="caption" color="secondary">
+                {formatPaiseAsINR(file.pricePaise)}
+              </Text>
             </View>
           ))}
-          {order.instructions ? (
-            <>
-              <Divider />
-              <Text variant="caption" color="secondary" style={styles.instructions}>
-                “{order.instructions}”
-              </Text>
-            </>
-          ) : null}
           <Divider />
           <View style={styles.totalRow}>
-            <Text variant="subheading">Total (server-verified)</Text>
-            <Text variant="subheading">
-              {order.totalAmount ?? '—'} {order.currency ?? ''}
-            </Text>
-          </View>
-        </Card>
-
-        <Card style={styles.card}>
-          <Text variant="subheading">Timeline</Text>
-          <View style={styles.timelineWrap}>
-            <Timeline events={timeline} />
+            <Text variant="subheading">Total (server)</Text>
+            <Text variant="subheading">{formatPaiseAsINR(order.totalAmountPaise)}</Text>
           </View>
         </Card>
 
@@ -258,67 +201,72 @@ export function MerchantOrderDetailsScreen({navigation, route}: Props) {
         ) : null}
 
         <View style={styles.actions}>
-          {order.status === 'pending' ? (
-            <>
-              <Button label="Accept order" onPress={accept} loading={busy} style={styles.actionButton} />
-              <Button
-                label="Reject"
-                variant="destructive"
-                onPress={() => {
-                  setRejectReason('');
-                  setRejectSheet(true);
-                }}
-                disabled={busy}
-                style={styles.actionButton}
-              />
-            </>
+          {order.status === 'awaiting_payment' ? (
+            <Button label="Verify payment" onPress={() => setVerifySheet(true)} loading={busy} style={styles.actionButton} />
           ) : null}
-          {order.status === 'accepted' ? (
-            <Button label="Start printing" onPress={() => setConfirmAction('processing')} loading={busy} />
+          {(order.status === 'paid' || order.status === 'queued') && files.length > 0 ? (
+            <Button
+              label="Start printing"
+              loading={busy}
+              style={styles.actionButton}
+              onPress={() => runTransition(() => merchantApi.startOrder(getServices().api, orderId), 'Printing started')}
+            />
           ) : null}
-          {order.status === 'processing' ? (
-            <Button label="Mark ready for pickup" onPress={() => setConfirmAction('ready')} loading={busy} />
+          {order.status === 'printing' || order.status === 'partially_printed' ? (
+            <Button
+              label="Mark ready for pickup"
+              loading={busy}
+              style={styles.actionButton}
+              onPress={() => runTransition(() => merchantApi.markReady(getServices().api, orderId), 'Marked ready')}
+            />
           ) : null}
           {order.status === 'ready' ? (
-            <Button label="Mark picked up (completed)" onPress={() => setConfirmAction('completed')} loading={busy} />
+            <Button
+              label="Mark picked up (complete)"
+              loading={busy}
+              style={styles.actionButton}
+              onPress={() => runTransition(() => merchantApi.completeOrder(getServices().api, orderId), 'Order completed')}
+            />
           ) : null}
-          {['completed', 'rejected', 'cancelled'].includes(order.status) ? (
+          {['awaiting_payment', 'payment_submitted', 'paid', 'queued'].includes(order.status) ? (
+            <Button
+              label="Cancel order"
+              variant="destructive"
+              disabled={busy}
+              style={styles.actionButton}
+              onPress={() =>
+                runTransition(
+                  () => merchantApi.cancelOrder(getServices().api, orderId, 'Cancelled from mobile'),
+                  'Order cancelled',
+                )
+              }
+            />
+          ) : null}
+          {['collected', 'cancelled', 'failed', 'expired'].includes(order.status) ? (
             <Text variant="caption" color="muted" align="center">
-              This order is closed. No further actions are available.
+              This order is closed.
             </Text>
           ) : null}
         </View>
       </View>
 
-      <BottomSheet visible={rejectSheet} title="Reject this order?" onClose={() => setRejectSheet(false)}>
+      <BottomSheet visible={verifySheet} title="Verify UPI payment" onClose={() => setVerifySheet(false)}>
         <Text variant="caption" color="secondary" style={styles.sheetIntro}>
-          The customer will be notified with the reason. Refunds (if any) follow the shop's policy.
+          Confirm the UPI payment you received. The reference is recorded with the order; the customer's copy stays
+          authoritative for the payment app.
         </Text>
         <TextInput
-          label="Reason"
-          value={rejectReason}
-          onChangeText={setRejectReason}
-          placeholder="e.g. File is unreadable"
-          multiline
+          label="Payment reference / UTR (optional)"
+          value={txnReference}
+          onChangeText={setTxnReference}
+          placeholder="12-digit UTR"
+          keyboardType="number-pad"
         />
-        <Button label="Reject order" variant="destructive" onPress={reject} disabled={rejectReason.trim() === ''} />
+        <View style={styles.sheetActions}>
+          <Button label="Reject" variant="destructive" onPress={() => verifyPayment('reject')} style={{flex: 1}} disabled={busy} />
+          <Button label="Verify" onPress={() => verifyPayment('verify')} style={{flex: 1}} loading={busy} />
+        </View>
       </BottomSheet>
-
-      <ConfirmationDialog
-        visible={confirmAction !== null}
-        title="Change order status?"
-        message={
-          confirmAction === 'processing'
-            ? 'Confirm that printing has started for this order.'
-            : confirmAction === 'ready'
-              ? 'Confirm the printout is ready for pickup.'
-              : 'Confirm the customer picked up this order.'
-        }
-        confirmLabel="Confirm"
-        loading={busy}
-        onConfirm={advance}
-        onDismiss={() => setConfirmAction(null)}
-      />
     </Screen>
   );
 }
@@ -350,28 +298,19 @@ const styles = StyleSheet.create({
   card: {
     marginTop: 16,
   },
-  docRow: {
+  fileRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingVertical: 10,
   },
-  docText: {
+  fileText: {
     flex: 1,
-  },
-  docNote: {
-    marginTop: 8,
-  },
-  instructions: {
-    marginTop: 8,
   },
   totalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: 8,
-  },
-  timelineWrap: {
-    marginTop: 12,
   },
   errorCard: {
     marginTop: 16,
@@ -379,14 +318,19 @@ const styles = StyleSheet.create({
   actions: {
     marginTop: 24,
     flexDirection: 'row',
-    gap: 12,
     flexWrap: 'wrap',
+    gap: 12,
   },
   actionButton: {
     flex: 1,
-    minWidth: 140,
+    minWidth: 150,
   },
   sheetIntro: {
     marginBottom: 16,
+  },
+  sheetActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 8,
   },
 });
