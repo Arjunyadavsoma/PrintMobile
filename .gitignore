@@ -38,3 +38,4 @@ android/app/.cxx/
 npm-debug.log*
 yarn-error.log*
 *.tsbuildinfo
+.tools/
