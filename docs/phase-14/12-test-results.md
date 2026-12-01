@@ -1,0 +1,47 @@
+# Phase 14.14 — Test Results
+
+## Automated suites (all run in this environment; commands + results)
+
+| Suite | Command | Result |
+|---|---|---|
+| Pure-logic + contract unit tests | `npm test` = `tsc -p tsconfig.test.json && node tools/run-tests.mjs` | **103/103 pass** (18 suites) |
+| Type safety (app config, strict) | `npx tsc --noEmit` | pass (0 errors) |
+| Type safety (test config, noUncheckedIndexedAccess) | `npx tsc -p tsconfig.test.json` | pass |
+| Lint | `npm run lint` | pass (0 errors) |
+| Real Gradle build | `cd android && ./gradlew assembleDebug` | see 14-build-and-release.md |
+| CI (android-ci) | GitHub Actions on every push | green through `cc30f50` at writing |
+
+## Coverage by area (contract tests against the REAL SaaS shapes)
+
+- **Transport/envelope**: success `{success, data}` unwrapping, error
+  `{success:false, error:{code,message,details}}` mapping for every status
+  (400/401/403/404/409/413/429/5xx), 2xx-without-envelope rejection,
+  timeout, single-retry on GET, verbatim headers (X-Order-Token,
+  X-Request-Id).
+- **Auth**: login/register/refresh/logout/forgot/reset paths; rotating
+  refresh; role verification via /me; session-restore matrix (no token /
+  valid / rejected / transient); JWT expiry decode.
+- **Discovery**: `/api/shops/nearby` (NOT under /v1!) query building,
+  radius values, nearest-vs-name without coords, pagination.
+- **Upload**: real type/limit validation (50 MB, 10 extensions), base64
+  decode vectors incl. 2 MiB round-trip, chunk-checksum equality.
+- **Consumer flow**: uploads/init paths, specs, quote, place-order
+  (idempotent refs; PRICES_CHANGED with fresh quote in details), checkout
+  (X-Order-Token), UTR payment submission, guest tracking by token.
+- **Merchant**: order list/queue endpoints, per-action transition
+  endpoints, owner-only verify-payment, job resolution, page-count
+  confirmation, payment-event normalization.
+- **Devices**: commands, PATCH/DELETE device, pairing ticket.
+- **Admin**: analytics, audit, shops/orders pagination.
+- **Domain**: paise→INR formatting (en-IN grouping), order-status
+  normalization, draft lifecycle, mixed page-range classification.
+
+## Integration/E2E status (honest)
+
+- Emulator/physical-device automation and a live backend run are NOT
+  executed in this environment (no running SaaS instance; no emulator —
+  the real Gradle build IS executed; see 14-build-and-release.md).
+  Live-flow verification requires a deployed/staging SaaS endpoint
+  (tracked in 16-production-readiness.md, blocker R-1).
+- Windows PrintEXE suite: untouched (its own repository CI was green at
+  `9742f3d`; no protocol changes were made by this phase).

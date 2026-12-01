@@ -1,4 +1,4 @@
-# Phase 14.12 — Native Android Configuration ( Permissions Audit
+# Phase 14.12 — Native Android Configuration & Permissions Audit
 
 ## Toolchain compatibility (verified, 
 - React Native 0.76.6, React 18.3.1 | Gradle wrapper 8.10.2 ( JDK 21 |
