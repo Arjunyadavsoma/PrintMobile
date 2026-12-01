@@ -100,14 +100,15 @@ Page counts are server-verified only — the client never estimates.
 
 | Endpoint | Method | Auth | Request | Response | Status |
 |---|---|---|---|---|---|
-| `/merchant/dashboard` | GET | merchant | `?date` | `DashboardSummary` | Planned |
-| `/merchant/orders` | GET | merchant | `?status&cursor&limit` | `{ items: Order[], nextCursor }` | Planned |
-| `/merchant/orders/{id}/accept` | POST | merchant | – | `Order` | Planned |
-| `/merchant/orders/{id}/reject` | POST | merchant | `{ reason }` | `Order` | Planned |
-| `/merchant/orders/{id}/status` | PATCH | merchant | `{ status }` | `Order` | Planned |
-| `/merchant/shop` | GET/PATCH | merchant | shop profile | `Shop` | Planned |
-| `/merchant/pricing` | GET/PATCH | merchant | pricing table | `PricingTable` | Planned |
-| `/merchant/analytics` | GET | merchant | `?from&to` | `Analytics` | Planned |
+| `/merchant/dashboard` | GET | merchant | `?date` | `DashboardSummary` | Contract (implemented) |
+| `/merchant/orders` | GET | merchant | `?status&cursor&limit` | `{ items: MerchantOrder[], nextCursor }` | Contract (implemented) |
+| `/merchant/orders/{id}` | GET | merchant | – | `MerchantOrder` (documents w/ presigned URLs, customer info) | Contract (implemented) |
+| `/merchant/orders/{id}/accept` | POST | merchant | – | `MerchantOrder` | Contract (implemented) |
+| `/merchant/orders/{id}/reject` | POST | merchant | `{ reason }` | `MerchantOrder` | Contract (implemented) |
+| `/merchant/orders/{id}/status` | PATCH | merchant | `{ status: processing\|ready\|completed }` | `MerchantOrder` | Contract (implemented) |
+| `/merchant/shop` | GET/PATCH | merchant | shop profile patch | `Shop` | Contract (implemented) |
+| `/merchant/pricing` | GET/PATCH | merchant | `{ entries: [{id, price}] }` | `PricingTable` | Contract (implemented) |
+| `/merchant/analytics` | GET | merchant | `?from&to` | `Analytics` (verified revenue only) | Contract (implemented) |
 
 ## Devices / PrintEXE (Phase 9)
 

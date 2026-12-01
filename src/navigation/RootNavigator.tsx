@@ -17,6 +17,7 @@ import {SignUpScreen} from '../screens/auth/SignUpScreen';
 import {ForgotPasswordScreen} from '../screens/auth/ForgotPasswordScreen';
 import {AccountOverviewScreen} from '../screens/account/AccountOverviewScreen';
 import {ConsumerStack} from './consumer/ConsumerStack';
+import {MerchantStack} from './merchant/MerchantStack';
 import {useSessionStore} from '../stores/session';
 import {useAppStore} from '../stores/app';
 import {bootstrapApp} from '../services/boot';
@@ -69,11 +70,13 @@ function RootNavigator() {
         <>
           {role === 'consumer' ? (
             <Stack.Screen name="Consumer" component={ConsumerStack} />
+          ) : role === 'merchant' ? (
+            <Stack.Screen name="Merchant" component={MerchantStack} />
           ) : (
             <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
           )}
           {/* Account stays reachable for every role (profile, sign-out). */}
-          {role === 'consumer' ? (
+          {role === 'consumer' || role === 'merchant' ? (
             <Stack.Screen name="AccountOverview" component={AccountOverviewScreen} />
           ) : null}
         </>

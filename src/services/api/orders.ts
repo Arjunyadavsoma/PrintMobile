@@ -70,8 +70,8 @@ export interface ListOrdersQuery {
   limit?: number;
 }
 
-export interface OrdersPage {
-  items: Order[];
+export interface OrdersPage<T = Order> {
+  items: T[];
   nextCursor: string | null;
 }
 

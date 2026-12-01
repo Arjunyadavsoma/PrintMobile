@@ -37,14 +37,20 @@ export type ConsumerStackParamList = {
   Support: undefined;
 };
 
-export type MerchantStackParamList = {
+export type MerchantTabParamList = {
+  MerchantDashboard: undefined;
   MerchantOrders: undefined;
+  MerchantShop: undefined;
+  MerchantSettings: undefined;
+};
+
+export type MerchantStackParamList = {
+  MerchantTabs: NavigatorScreenParams<MerchantTabParamList> | undefined;
   MerchantOrderDetails: {orderId: string} | undefined;
   MerchantShopProfile: undefined;
   MerchantPricing: undefined;
-  MerchantPrinters: undefined;
   MerchantAnalytics: undefined;
-  MerchantSettings: undefined;
+  MerchantNotificationSettings: undefined;
 };
 
 export type AdminStackParamList = {
@@ -63,6 +69,7 @@ export type RootStackParamList = {
   ForgotPassword: undefined;
   AccountOverview: undefined;
   Consumer: undefined;
+  Merchant: undefined;
 };
 
 export const MAIN_TAB_LABELS = {

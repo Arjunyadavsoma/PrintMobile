@@ -11,6 +11,7 @@ export const linking = {
       SignUp: 'sign-up',
       ForgotPassword: 'forgot-password',
       AccountOverview: 'account',
+      Merchant: 'merchant',
       Consumer: {
         path: 'consumer',
         screens: {

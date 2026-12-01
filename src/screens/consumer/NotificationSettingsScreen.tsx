@@ -16,10 +16,16 @@ import {toAppError} from '../../core/errors';
 import {getServices} from '../../services/registry';
 import {notificationsApi, NotificationPreferences} from '../../services/api/notifications';
 import {useSnackbar} from '../../design-system';
-import type {NativeStackScreenProps} from '@react-navigation/native-stack';
-import {ConsumerStackParamList} from '../../navigation/types';
 
-type Props = NativeStackScreenProps<ConsumerStackParamList, 'NotificationSettings'>;
+/**
+ * Minimal navigation surface: this screen is embedded in both the
+ * consumer and merchant stacks, so it depends only on `goBack()`.
+ */
+export interface NotificationSettingsScreenProps {
+  navigation: {goBack: () => void};
+}
+
+type Props = NotificationSettingsScreenProps;
 
 export function NotificationSettingsScreen({navigation}: Props) {
   const theme = useTheme();

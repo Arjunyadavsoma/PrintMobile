@@ -13,7 +13,8 @@ GitHub Actions runs.
 | 4 | Consumer shop discovery | `e1c3db0` | `tsc` pass; `eslint` pass; `node --test` 62/62 pass (geo, discovery filters, shops service) | android-ci | Complete |
 | 5 | Document upload, print configuration, preview and pricing | `7284a81` | `tsc` pass; `eslint` pass; `node --test` 85/85 pass (ranges, classification, draft store, polling, quote) | android-ci | Complete |
 | 6 | Checkout, payment and order management | `3bb0178` | `tsc` pass; `eslint` pass; `node --test` 101/101 pass (checkout state machine, orders, payments) | android-ci | Complete |
-| 7 | Order tracking, notifications, profile and support | (pending) | `tsc` pass; `eslint` pass; `node --test` 107/107 pass (notifications, order tabs) | android-ci pending | In progress |
+| 7 | Order tracking, notifications, profile and support | `e8a88e4` | `tsc` pass; `eslint` pass; `node --test` 107/107 pass (notifications, order tabs) | android-ci | Complete |
+| 8 | Merchant operations | (pending) | `tsc` pass; `eslint` pass; `node --test` 114/114 pass (merchant API, transitions, pricing, analytics) | android-ci pending | In progress |
 
 ## Phase notes
 
