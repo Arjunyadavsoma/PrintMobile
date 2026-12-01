@@ -27,6 +27,25 @@ const DEFAULT_RETRY_BACKOFF_MS = 500;
 
 let runtimeApiBaseUrl: string | null = null;
 
+/**
+ * Documented environment presets (Phase 14.2). The emulator alias is the
+ * correct way to reach a dev server on the host machine — `localhost`
+ * inside the emulator refers to the emulator itself.
+ */
+export const ENVIRONMENT_PRESETS = {
+  /** Next.js dev server on the same machine running the emulator. */
+  emulator: 'http://10.0.2.2:3000',
+  /** Physical device on the same LAN (adjust the host IP). */
+  device: 'http://192.168.1.10:3000',
+  /** Production must be HTTPS. */
+  production: 'https://printelyx.cc.cd',
+} as const;
+
+/** Production rule: release builds must talk to an HTTPS origin. */
+export function isProductionSafeUrl(url: string): boolean {
+  return url.startsWith('https://');
+}
+
 export function isValidHttpUrl(url: string): boolean {
   try {
     const parsed = new URL(url);

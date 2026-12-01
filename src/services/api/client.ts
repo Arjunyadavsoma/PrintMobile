@@ -46,6 +46,11 @@ function defaultRetryFor(method: HttpMethod): RetryPolicy {
   return method === 'GET' ? 'once' : 'never';
 }
 
+/** Correlation id per request — the SaaS echoes it as `x-request-id`. */
+function newRequestId(): string {
+  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function buildUrl(
   base: string,
   path: string,
@@ -101,6 +106,7 @@ export class ApiClient {
     const env = getEnv();
     const headers: Record<string, string> = {
       Accept: 'application/json',
+      'X-Request-Id': newRequestId(),
     };
     if (req.body !== undefined) {
       headers['Content-Type'] = 'application/json';
