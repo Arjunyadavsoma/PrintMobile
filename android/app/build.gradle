@@ -22,6 +22,8 @@ android {
         applicationId "com.printelyx.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
+        // Phase 14 final: real emulator instrumentation (android-emulator-tests.yml)
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         versionCode 1
         versionName "0.1.0"
     }
@@ -73,6 +75,12 @@ react {
 
 dependencies {
     // The version of react-android is governed by the installed npm package.
+    // Phase 14 final: emulator boot-smoke instrumentation dependencies
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+
     implementation("com.facebook.react:react-android")
 
     if (hermesEnabled.toBoolean()) {

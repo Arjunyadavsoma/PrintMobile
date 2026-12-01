@@ -2,6 +2,8 @@ name: android-emulator-tests
 
 on:
   workflow_dispatch:
+  push:
+    tags: ["emulator-*"]
   schedule:
     - cron: "0 3 * * 1" # weekly, Monday 03:00 UTC
 
@@ -36,4 +38,8 @@ jobs:
           api-level: 34
           arch: x86_64
           script: |
+            # Real RN instrumentation: metro on the host + adb reverse so the
+            # debug build actually loads the JS bundle on the emulator.
+            nohup npm start > metro.log 2>&1 &
+            $ANDROID_HOME/platform-tools/adb reverse tcp:8081 tcp:8081 || true
             cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties && ./gradlew connectedDebugAndroidTest --stacktrace
