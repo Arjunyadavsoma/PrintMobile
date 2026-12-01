@@ -62,12 +62,22 @@ export function isPrivateHost(hostname: string): boolean {
 }
 
 /**
+ * Phase 15.1 (directive delta): release builds may only talk to explicitly
+ * approved production hosts. Any public HTTPS host that is NOT on this list —
+ * including staging hostnames and look-alike domains — is rejected with
+ * 'host-not-allowed'. When the production domain changes, update this list
+ * (the ONLY place hostnames are approved) and add a test.
+ */
+export const PRODUCTION_API_HOST_ALLOWLIST: readonly string[] = ['printelyx.cc.cd'];
+
+/**
  * Why a URL is rejected for production use, or null when it is safe:
- * 'not-https' (cleartext), 'private-host' (loopback/LAN host), 'invalid'.
+ * 'not-https' (cleartext), 'private-host' (loopback/LAN host),
+ * 'host-not-allowed' (not on the allowlist), 'invalid'.
  */
 export function productionUrlRejectionReason(
   url: string,
-): 'not-https' | 'private-host' | 'invalid' | null {
+): 'not-https' | 'private-host' | 'host-not-allowed' | 'invalid' | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -79,6 +89,9 @@ export function productionUrlRejectionReason(
   }
   if (isPrivateHost(parsed.hostname)) {
     return 'private-host';
+  }
+  if (!PRODUCTION_API_HOST_ALLOWLIST.includes(parsed.hostname)) {
+    return 'host-not-allowed';
   }
   return null;
 }

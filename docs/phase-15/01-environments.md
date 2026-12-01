@@ -79,3 +79,17 @@ production safety. Defaults are asserted to be fail-safe (mode starts
   staging column of live E2E in 15.5–15.7.
 - Confirm the production domain when the SaaS goes live; update
   `ENVIRONMENT_PRESETS.production` if it differs.
+
+## Phase 15.1 delta (master-prompt extension): production host allowlist
+
+Release builds now accept ONLY explicitly approved production hosts
+(`PRODUCTION_API_HOST_ALLOWLIST` in `src/config/env.ts` — the single place
+hostnames are approved). A public HTTPS host that is not on the list —
+including staging look-alikes (`staging.printelyx.cc.cd`) and evil suffixes
+(`printelyx.cc.cd.evil.com`) — is rejected with the exact reason
+`host-not-allowed` ("This server address is not an approved Printelyx
+production host."). When the production domain changes, update the allowlist
+constant and its test. The full rejection matrix (cleartext, localhost,
+127.0.0.1, 10.0.2.2, 192.168.x, 172.16.x, 169.254.x, ::1, unapproved hosts,
+staging hosts, malformed, empty) is enforced by `tests/config/env.test.ts`;
+development variants keep accepting the documented dev presets.

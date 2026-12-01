@@ -41,6 +41,10 @@ export function ServerSettingsDialog({visible, onClose}: {visible: boolean; onCl
       setIssue('Release builds cannot use localhost or LAN addresses.');
       return;
     }
+    if (productionReason === 'host-not-allowed') {
+      setIssue('This server address is not an approved Printelyx production host.');
+      return;
+    }
     setSaving(true);
     try {
       const normalized = trimmed === '' ? null : trimmed;
