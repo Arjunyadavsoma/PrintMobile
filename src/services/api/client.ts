@@ -1,0 +1,124 @@
+/**
+ * API client: the single gateway between the app and the Printelyx SaaS.
+ *
+ * Responsibilities:
+ *  - resolve the base URL from the runtime environment (never hardcoded),
+ *  - attach the bearer token and idempotency keys,
+ *  - encode query strings,
+ *  - delegate transport concerns (timeout, retry, parsing) to `Http`.
+ *
+ * Contract v1 (see docs/android/API_INTEGRATION_MATRIX.md):
+ *  - `GET` requests are retried once after transient failures; all other
+ *    methods are never retried unless the caller supplies an idempotency key,
+ *    in which case the backend is trusted to deduplicate.
+ */
+
+import {getEnv} from '../../config/env';
+import {AppError} from '../../core/errors';
+import {Http, HttpMethod, HttpResponseLike, FetchLike, RetryPolicy} from '../../core/http';
+
+export type TokenGetter = () => Promise<string | null>;
+
+export interface ApiRequest {
+  method: HttpMethod;
+  /** Endpoint path starting with `/`, e.g. `/auth/sign-in`. */
+  path: string;
+  query?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+  /** Supplied for mutations that must be safe to repeat (e.g. order creation). */
+  idempotencyKey?: string;
+  timeoutMs?: number;
+  retry?: RetryPolicy;
+}
+
+export interface ApiClientDeps {
+  fetchFn?: FetchLike;
+  fetchResponse?: HttpResponseLike;
+}
+
+function defaultRetryFor(method: HttpMethod): RetryPolicy {
+  return method === 'GET' ? 'once' : 'never';
+}
+
+export function buildUrl(
+  base: string,
+  path: string,
+  query?: Record<string, string | number | boolean | undefined>,
+): string {
+  const normalizedBase = base.replace(/\/+$/, '');
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  let url = `${normalizedBase}${normalizedPath}`;
+  if (query) {
+    const pairs = Object.entries(query)
+      .filter((entry): entry is [string, string | number | boolean] => entry[1] !== undefined)
+      .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+    if (pairs.length > 0) {
+      url = `${url}?${pairs.join('&')}`;
+    }
+  }
+  return url;
+}
+
+export class ApiClient {
+  private readonly baseUrl: string;
+  private readonly http: Http;
+  private tokenGetter?: TokenGetter;
+
+  constructor(baseUrl: string, http: Http = new Http()) {
+    if (baseUrl.trim() === '') {
+      throw new AppError(
+        'not_configured',
+        'The Printelyx API endpoint is not configured. Set the server address in Settings.',
+      );
+    }
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.http = http;
+  }
+
+  /** Bind a token source (the session store, once wired in Phase 3). */
+  setTokenGetter(getter: TokenGetter): void {
+    this.tokenGetter = getter;
+  }
+
+  async request<T>(req: ApiRequest): Promise<T> {
+    const env = getEnv();
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+    };
+    if (req.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const token = this.tokenGetter ? await this.tokenGetter() : null;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    if (req.idempotencyKey) {
+      headers['Idempotency-Key'] = req.idempotencyKey;
+    }
+    return this.http.request<T>({
+      method: req.method,
+      url: buildUrl(this.baseUrl, req.path, req.query),
+      headers,
+      body: req.body === undefined ? undefined : JSON.stringify(req.body),
+      timeoutMs: req.timeoutMs ?? env.requestTimeoutMs,
+      retry: req.retry ?? defaultRetryFor(req.method),
+      retryBackoffMs: env.retryBackoffMs,
+    });
+  }
+
+  get<T>(path: string, query?: ApiRequest['query']): Promise<T> {
+    return this.request<T>({method: 'GET', path, query});
+  }
+
+  post<T>(path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
+    return this.request<T>({method: 'POST', path, body, idempotencyKey});
+  }
+
+  patch<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>({method: 'PATCH', path, body});
+  }
+
+  delete<T>(path: string): Promise<T> {
+    return this.request<T>({method: 'DELETE', path});
+  }
+}

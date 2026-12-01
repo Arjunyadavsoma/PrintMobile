@@ -1,9 +1,23 @@
 # Phase Progress Tracker
 
 One row per phase. Verification columns record what was actually run and
-where — local sandbox unless stated otherwise. CI results reference GitHub
-Actions run URLs.
+where — local sandbox unless stated otherwise. CI results reference the
+GitHub Actions runs.
 
 | Phase | Scope | Commit | Local verification | CI verification | Status |
 |---|---|---|---|---|---|
-| 0 | Repository audit and baseline | (pending) | Repo inspected: 1 file, no code, no tests, no CI | None yet | In progress |
+| 0 | Repository audit and baseline | `e1c1556` | Repo inspected: 1 file, no code, no tests, no CI | n/a | Complete |
+| 1 | Architecture and engineering foundation | (pending) | `tsc --noEmit` (main + test configs) pass; `eslint` pass; `node --test` 31/31 pass; gradle wrapper + debug keystore + launcher icons generated | android-ci pending on push | In progress |
+
+## Phase notes
+
+- **Phase 0** — audit found a greenfield repo; see `REPOSITORY_AUDIT.md`
+  §2 for the expected-vs-actual table. Technical debt register opened
+  with TD-001…TD-008.
+- **Phase 1** — ADR-001 selects React Native 0.76 + TypeScript (see
+  `ARCHITECTURE_DECISION.md`). API contract v1 defined
+  (`API_INTEGRATION_MATRIX.md`), auth client implemented and unit tested
+  against a scripted fake transport (the only mocking: unit-test
+  transport doubles; there is no mock data layer in the product).
+  Native shell (gradle, manifest, Kotlin activity) committed; native
+  build verification deferred to CI by TD-003.

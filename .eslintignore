@@ -1,0 +1,5 @@
+build-test/
+node_modules/
+android/
+ios/
+coverage/

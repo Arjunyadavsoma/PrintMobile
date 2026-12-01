@@ -1,0 +1,5 @@
+<resources>
+    <!-- Brand palette (see docs/android/DESIGN_SYSTEM.md, created in Phase 2) -->
+    <color name="brand_primary">#173BD6</color>
+    <color name="bootsplash_background">#173BD6</color>
+</resources>

@@ -1,0 +1,73 @@
+/**
+ * Route param lists for the whole application.
+ *
+ * Pure TypeScript (no react-native or navigation imports) so this file is
+ * checkable in both compiler configurations. Screens consume these via
+ * `NativeStackScreenProps<...>` / `BottomTabScreenProps<...>`.
+ */
+
+export type AuthStackParamList = {
+  Onboarding: undefined;
+  SignIn: {email?: string} | undefined;
+  SignUp: undefined;
+  ForgotPassword: undefined;
+};
+
+export type ConsumerTabParamList = {
+  Home: undefined;
+  Discover: undefined;
+  Orders: undefined;
+  Notifications: undefined;
+  Profile: undefined;
+};
+
+export type ConsumerStackParamList = {
+  ConsumerTabs: undefined;
+  Search: undefined;
+  ShopDetails: {shopId: string} | undefined;
+  DocumentUpload: {shopId: string} | undefined;
+  PrintConfiguration: {shopId: string} | undefined;
+  DocumentPreview: {shopId: string; documentId: string} | undefined;
+  PriceSummary: {shopId: string} | undefined;
+  Checkout: {shopId: string} | undefined;
+  OrderConfirmation: {orderId: string} | undefined;
+  OrderDetails: {orderId: string} | undefined;
+  OrderTracking: {orderId: string} | undefined;
+  Support: undefined;
+  NotificationSettings: undefined;
+};
+
+export type MerchantStackParamList = {
+  MerchantOrders: undefined;
+  MerchantOrderDetails: {orderId: string} | undefined;
+  MerchantShopProfile: undefined;
+  MerchantPricing: undefined;
+  MerchantPrinters: undefined;
+  MerchantAnalytics: undefined;
+  MerchantSettings: undefined;
+};
+
+export type AdminStackParamList = {
+  AdminOverview: undefined;
+  AdminShops: undefined;
+  AdminUsers: undefined;
+  AdminOrders: undefined;
+  AdminPayments: undefined;
+  AdminConfig: undefined;
+};
+
+export type RootStackParamList = {
+  Bootstrap: undefined;
+  Auth: undefined;
+  Consumer: undefined;
+  Merchant: undefined;
+  Admin: undefined;
+};
+
+export const MAIN_TAB_LABELS = {
+  Home: 'Home',
+  Discover: 'Discover',
+  Orders: 'Orders',
+  Notifications: 'Alerts',
+  Profile: 'Profile',
+} as const;

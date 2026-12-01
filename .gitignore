@@ -1,0 +1,40 @@
+# dependencies
+node_modules/
+
+# testing
+build-test/
+coverage/
+
+# metro
+.metro-health-check*
+
+# production builds
+android/app/build/
+android/build/
+android/.gradle/
+android/app/.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# environment and secrets — never commit
+.env
+.env.*
+*.keystore
+!android/app/debug.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+
+# editor + OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# misc
+npm-debug.log*
+yarn-error.log*
+*.tsbuildinfo
