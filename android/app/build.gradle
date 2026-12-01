@@ -40,19 +40,29 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Release signing comes from CI secrets (or a local gradle.properties
+        // that is NEVER committed). Falls back to the debug key so the
+        // pipeline stays verifiable — see docs/android/RELEASE_GUIDE.md.
+        if (project.hasProperty('PRINTELYX_RELEASE_STORE_FILE')) {
+            release {
+                storeFile file(project property('PRINTELYX_RELEASE_STORE_FILE'))
+                storePassword project property('PRINTELYX_RELEASE_STORE_PASSWORD')
+                keyAlias project property('PRINTELYX_RELEASE_KEY_ALIAS')
+                keyPassword project property('PRINTELYX_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Release signing is configured in Phase 13 via environment
-            // variables; until then release builds fall back to the debug
-            // key so the pipeline is verifiable (see docs/android/RELEASE_GUIDE.md).
             minifyEnabled enableProguardInReleaseBuilds
             shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
-            signingConfig signingConfigs.debug
+            signingConfig project.hasProperty('PRINTELYX_RELEASE_STORE_FILE')
+                ? signingConfigs.release
+                : signingConfigs.debug
         }
     }
 }

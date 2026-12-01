@@ -1,0 +1,72 @@
+name: android-release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Native build (debug + release APK/AAB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Verify (typecheck, lint, unit tests)
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Dependency audit (non-blocking report)
+        run: npm audit --audit-level=high || true
+
+      - name: Build debug APK
+        run: |
+          cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties && ./gradlew assembleDebug --stacktrace
+
+      - name: Build release artifacts (signed only when secrets exist)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cd android
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo -n "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
+            echo "PRINTELYX_RELEASE_STORE_FILE=release.keystore" >> gradle.properties
+            echo "PRINTELYX_RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD" >> gradle.properties
+            echo "PRINTELYX_RELEASE_KEY_ALIAS=$KEY_ALIAS" >> gradle.properties
+            echo "PRINTELYX_RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> gradle.properties
+          else
+            echo "::warning::Release secrets not set - building with the debug key (not shippable). See docs/android/RELEASE_BLOCKERS.md RE-03."
+          fi
+          ./gradlew bundleRelease assembleRelease --stacktrace
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: printelyx-android
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error

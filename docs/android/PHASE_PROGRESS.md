@@ -16,7 +16,11 @@ GitHub Actions runs.
 | 7 | Order tracking, notifications, profile and support | `e8a88e4` | `tsc` pass; `eslint` pass; `node --test` 107/107 pass (notifications, order tabs) | android-ci | Complete |
 | 8 | Merchant operations | `784dc3c` | `tsc` pass; `eslint` pass; `node --test` 114/114 pass (merchant API, transitions, pricing, analytics) | android-ci | Complete |
 | 9 | PrintEXE device integration (status surface + pairing) | `202dab5` | `tsc` pass; `eslint` pass; `node --test` 119/119 pass (devices, job states incl. uncertain) | android-ci | Complete |
-| 10 | Authorized administration | (pending) | `tsc` pass; `eslint` pass; `node --test` 126/126 pass (admin API, filters, actions) | android-ci pending | In progress |
+| 10 | Authorized administration | `b393c2b` | `tsc` pass; `eslint` pass; `node --test` 126/126 pass (admin API, filters, actions) | android-ci | Complete |
+
+| 11 | Native integrations and polish | `d3d80ea` | `tsc` pass; `eslint` pass; `node --test` 130/130 pass (upload validation) | android-ci | Complete |
+| 12 | Complete QA and security validation | `4f08bec` | QA/security/performance/blockers/limitations reports authored; 18/18 security checklist OK | android-ci | Complete |
+| 13 | Production build and release | (pending) | Release signing (env-based), release + emulator workflows, release guide, README | android-release pending on tag | Complete |
 
 ## Phase notes
 
@@ -34,3 +38,12 @@ GitHub Actions runs.
   with loading/disabled/error/pressed states, pure status-tone mapping
   (5 new unit tests). `DESIGN_SYSTEM.md` and `SCREEN_SPECIFICATIONS.md`
   (A1–D6) written.
+
+- **Phase 11** — camera scanning, global offline banner, pure upload
+  validation, CAMERA permission. Haptics/biometrics intentionally absent
+  (KNOWN_LIMITATIONS.md).
+- **Phase 12** — honest QA scope: all local gates green; emulator/device
+  passes delegated to CI workflows (RE-02).
+- **Phase 13** — release signing via gradle properties (never committed),
+  native build + artifact workflows, release guide, store listing prep.
+  Signing with a real key requires RE-03 secrets.
