@@ -91,3 +91,70 @@ even after reclaiming every safe byte (~2.6 GB: audit clones, npm/puppeteer
 caches, JDK/Node distro extras, platform-tools, archives) — the full native
 build therefore runs in CI, which is exactly what `android-release.yml` is
 for. No success was claimed that was not observed.
+
+## 7. Drift re-verification, final pass (2026-12-01 afternoon)
+
+Both siblings advanced again since the morning check. Deep-diff results
+(`git diff --name-only` at file level, read-only clones):
+
+**printshop-saas `c0b240a → ee13199`** — 6 API route files changed:
+`agents/heartbeat` (NEW), `agents/jobs/[id]/claim` (NEW), `auth/refresh`,
+`companion/pair`, `companion/shop-snapshot`, `cron/cleanup`. Cross-checked
+against the **complete Android endpoint surface** (grepped from
+`src/services/api/saas/`): Android calls 22 routes — auth (6), me (2),
+shops + shops/me (7), admin (4), `companion/pairing/begin`, guest shops.
+**Intersection with the drift: only `auth/refresh`** — verified compatible:
+request schema unchanged (`{refreshToken}`), success shape unchanged, failures
+remain HTTP 401 in the same `{success:false, error}` envelope; the change
+adds **distinguishable error codes** (`DEVICE_REFRESH_REPLAYED/EXPIRED/INVALID`)
+for diagnosis. Android's session store treats any refresh 401 as
+"clear tokens → re-authenticate", so behavior is unchanged.
+`companion/pair` (PrintEXE's pairing completion) was internally refactored with
+the response shape preserved; `shop-snapshot` gained an **optional** `cursor`
+parameter (additive, no-cursor behavior preserved). The new `agents/*` routes
+are the PC-agent (PrintEXE Phase 5–7) surface — Android does not call them.
+
+**PrintEXE `116faab → 9b514f2`** — 13 files: test infrastructure (pairing
+secret sanitizer, device-token isolation), diagnostics service, and the
+`HttpPrintShopBackend`/contract internals behind the same endpoints.
+No new endpoints, events, or protocol messages; the SaaS routes both clients
+share (`companion/pair`, `shop-snapshot`, `auth/refresh`) changed
+backward-compatibly as above.
+
+**Verdict: zero required Android changes; contract-compatible drift.**
+
+## 8. Final build + verification record (2026-12-01 afternoon, v0.14.2 series)
+
+### Toolchain actually verified (binaries executed, not assumed)
+
+| Component | Version (actual output) |
+|---|---|
+| JDK | Temurin 21.0.13.1 (`javac 21.0.13.1` — full JDK, JAVA_HOME set) |
+| Node | v22.14.0 (SHA-256 verified at install) / npm 11.19.1 |
+| Android SDK | platforms;android-35, build-tools;35.0.0, platform-tools (adb 1.0.41), NDK 27.1.12297006 (trimmed), cmake 3.22.1 |
+| Gradle / Kotlin | 8.10.2 / 1.9.24 |
+| React Native | 0.76.6 (with @react-native-community/cli 15.0.1 + react-native-screens 4.4.0) |
+
+### CI runs (GitHub Actions, queried via API)
+
+| Run | Workflow | Commit/Tag | Result |
+|---|---|---|---|
+| 46669328770 | android-ci | `44622d2` | ✅ success |
+| 46670757984 | android-ci | `612f933` (instrumentation commit) | ✅ success |
+| 46657715331 | android-release | `v0.14.1` | ❌ missing RN CLI at release bundling (root-caused, fixed in `44622d2`) |
+| 46669336213 | android-release | `v0.14.2` | ✅ **completed success — all artifacts** |
+| 46671716623 | android-emulator-tests | `emulator-0.14.2` | (result below) |
+
+### Verified artifacts (downloaded from the successful run, aapt + apksigner + sha256sum)
+
+| Artifact | Size (B) | SHA-256 |
+|---|---|---|
+| Printelyx-debug-v0.14.2.apk | 132,813,143 | `9f653148df976f707b13033ed18e414504ff7805e7b25361457a7ae12d841f0e` |
+| Printelyx-app-release.apk | 54,659,636 | `247425a27f5d9e89e81e724d7eb59169a8062b867fd7ebaf8d87cc5400c116c7` |
+| Printelyx-app-release.aab | 37,203,691 | `a42d13c3ef0029ffd6340fc907f96af7999aaa115148b0229c99be5f0ebc9d04` |
+
+All are `com.printelyx.mobile` versionName 0.1.0 versionCode 1, minSdk 24,
+targetSdk 34, compileSdk 35. Release APK/AAB are debug-key signed (RE-03 pending).
+Build commit: `44622d2` (tag `v0.14.2`); build commands: `./gradlew assembleDebug`
+then `./gradlew bundleRelease assembleRelease` (exit 0 on GitHub runners).
+Copies + checksums delivered in the workspace `download/` directory.

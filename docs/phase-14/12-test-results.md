@@ -57,3 +57,16 @@
 - Sibling drift since the Phase 14.0 audit re-verified: zero API-route
   changes in `printshop-saas` (`git diff --name-only cc43187..c0b240a -- src/app/api`
   = cron/cleanup only); zero protocol changes in `PrintEXE`.
+
+## Final-pass CI verification (2026-12-01 afternoon, v0.14.2 series)
+
+- `android-ci` green on **every** phase-14-final commit: `44622d2` (run 46669328770),
+  `612f933` (run 46670757984) — 103/103 tests + strict typecheck + lint, twice.
+- Local re-verification on the final tree with the new RN CLI devDependencies:
+  **103/103 pass**, `tsc --noEmit` + `tsconfig.test.json` compile, ESLint — all green
+  (adding `@react-native-community/cli` changed no production code paths).
+- Release Metro bundle verified locally by running the exact bundling command:
+  exit 0, 1,595,115-byte `index.android.bundle` + 17 asset files.
+- Emulator boot-smoke instrumentation added (`AppBootSmokeTest`, 2 tests) —
+  executed on a real GitHub-hosted API-34 emulator by `android-emulator-tests.yml`
+  (metro on the host + `adb reverse`): result recorded in 17-final-verification.md.

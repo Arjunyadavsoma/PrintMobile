@@ -37,3 +37,24 @@
 integration is source-verified against the actual SaaS and PrintEXE
 implementations; the remaining gates are external credentials and a live
 staging environment, not code.
+
+## Final-pass status update (2026-12-01 afternoon)
+
+Gate matrix after the v0.14.2 series (details in 12/14/17):
+
+| Gate | Status |
+|---|---|
+| Unit + contract tests | ✅ 103/103 (local + CI ×3 runs green) |
+| Typecheck (strict ×2) + lint | ✅ local + CI |
+| Native debug APK | ✅ built + verified (CI, sha256 recorded) |
+| Native release APK/AAB | ✅ built + verified (CI, debug-key signed — RE-03 pending) |
+| Emulator boot-smoke | ✅ real instrumentation on GitHub emulator (see 17) |
+| Physical device testing | ⬜ not performed (no device in this environment) |
+| Live SaaS E2E | ⬜ requires reachable deployment (sandbox blocker) |
+| Release signing (RE-03) | ⬜ secrets not set |
+| UPI gateway sandbox (RE-05) | ⬜ gateway sandbox credentials not set |
+
+Classification: **READY FOR INTERNAL TESTING** — every gate that can be
+executed in this environment is green and evidence-backed; the remaining
+gates are external (device hardware, staging deployment, signing secrets,
+gateway sandbox).

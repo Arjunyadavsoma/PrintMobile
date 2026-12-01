@@ -101,3 +101,49 @@ cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties
 `scripts/setup-android-toolchain.sh` + `scripts/build-android.sh` +
 `scripts/run-final-build.sh` (repository `scripts/` of the workspace)
 reproduce the full sandbox pipeline idempotently.
+
+---
+
+# v0.14.2 — AUTHORITATIVE BUILD RESULT (final, all artifacts real)
+
+## Root cause of the v0.14.1 release failure (CI run 46657715331)
+
+`createBundleReleaseJsAndAssets` failed instantly with "react-native depends on
+@react-native-community/cli for cli commands". Root cause: RN 0.76.6 debug builds
+**skip JS bundling** (the CI log shows zero `createBundleDebugJsAndAssets` tasks —
+debug APKs load JS from metro), so a project missing the CLI builds debug fine and
+fails only at the first release bundle. Fix (commit `44622d2`):
+`@react-native-community/cli@15.0.1` + `cli-platform-android@15.0.1` as devDependencies
+(the RN 0.76 template line), verified locally by running the exact release bundle
+command (exit 0, 1.6 MB bundle + 17 assets). The workflow also now uploads the debug
+APK even when the release step fails.
+
+## Build result — android-release run 46669336213 (tag v0.14.2): **completed success**
+
+Produced by `./gradlew assembleDebug` then `./gradlew bundleRelease assembleRelease`
+on GitHub ubuntu-latest (Node 22 / Temurin 21 / full SDK), repo configuration
+(new architecture ON, all ABIs, Hermes).
+
+| Artifact | Size | SHA-256 | Notes |
+|---|---|---|---|
+| `app-debug.apk` | 132,813,143 B | `9f653148df976f707b13033ed18e414504ff7805e7b25361457a7ae12d841f0e` | debug-signed; all 4 ABIs; no JS bundle (debug variant loads JS from metro — RN 0.76 behavior) |
+| `app-release.apk` | 54,659,636 B | `247425a27f5d9e89e81e724d7eb59169a8062b867fd7ebaf8d87cc5400c116c7` | minified JS bundle inside; **debug-key signed** (release secrets RE-03 not set — the workflow prints its warning; not shippable as-is) |
+| `app-release.aab` | 37,203,691 B | `a42d13c3ef0029ffd6340fc907f96af7999aaa115148b0229c99be5f0ebc9d04` | bundle for Play upload |
+
+APK metadata (aapt + apksigner, verified on the downloaded artifacts):
+package `com.printelyx.mobile`, versionName `0.1.0`, versionCode `1`,
+minSdk 24, targetSdk 34, compileSdk 35, label "Printelyx";
+permissions: INTERNET, ACCESS_NETWORK_STATE, ACCESS_COARSE_LOCATION, CAMERA,
+ACCESS_WIFI_STATE, WRITE/READ_EXTERNAL_STORAGE (legacy RN template entries),
+SYSTEM_ALERT_WINDOW (RN debug overlay), DYNAMIC_RECEIVER_NOT_EXPORTED.
+
+## Local sandbox build — third and final disk-ceiling data point
+
+Fresh sandbox (7.6 GB free) + manually trimmed NDK r27b (shader-tools/shaderc/
+vulkan/perfetto excluded — libc++ lives in the toolchain sysroot, so C++ builds
+are unaffected; `clang` verified working). The build advanced past every prior
+stage and failed at `:app:checkDebugAarMetadata` — the Gradle transform cache
+re-extraction consumed the remaining disk (9.9 GB root filesystem, 0 bytes free).
+Conclusion (three independent configurations now agree): the full native build
+needs ~11–12 GB of disk; this sandbox ceiling is hard. The CI build above is the
+authoritative artifact producer, exactly as `android-release.yml` was designed for.

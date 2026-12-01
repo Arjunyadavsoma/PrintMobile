@@ -26,3 +26,20 @@
   resources are unaffected but the tuning is safe there too.
 - Debug APK is built with the standard debug signing key; release APK/AAB
   signing still requires the repository secrets (RE-03).
+
+## Final-pass additions (2026-12-01 afternoon, v0.14.2)
+
+- The v0.14.2 release artifacts are **debug-key signed** — release signing
+  secrets (RE-03) remain unset; the release APK/AAB are real but not shippable
+  to stores until a release keystore is provided and the workflow re-runs.
+- Debug APKs contain no JS bundle by RN 0.76 design (debug variant loads JS
+  from metro); the release APK/AAB contain the minified bundle. Emulator
+  boot-smoke runs with metro on the host via `adb reverse`.
+- Local emulator verification impossible in this sandbox (no `/dev/kvm`); real
+  emulator instrumentation runs on GitHub-hosted KVM runners via
+  `android-emulator-tests.yml` (tag `emulator-*` triggers it — dispatch is
+  403 for this token).
+- Live SaaS end-to-end flows (guest entry → checkout → UPI → UTR → tracking,
+  merchant and device flows) still require a reachable SaaS deployment — the
+  sandbox has no Postgres/docker; all 103 contract tests run against the real
+  SaaS source clones, not a live server.
