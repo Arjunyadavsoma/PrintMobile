@@ -57,11 +57,11 @@ export type AdminStackParamList = {
 };
 
 export type RootStackParamList = {
-  Bootstrap: undefined;
-  Auth: undefined;
-  Consumer: undefined;
-  Merchant: undefined;
-  Admin: undefined;
+  Onboarding: undefined;
+  SignIn: {email?: string} | undefined;
+  SignUp: undefined;
+  ForgotPassword: undefined;
+  AccountOverview: undefined;
 };
 
 export const MAIN_TAB_LABELS = {

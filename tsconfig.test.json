@@ -20,6 +20,8 @@
     "src/core/**/*",
     "src/design-system/status.ts",
     "src/services/api/**/*",
+    "src/services/registry.ts",
+    "src/stores/session.ts",
     "tests/**/*"
   ],
   "exclude": ["node_modules"]
