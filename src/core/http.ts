@@ -1,15 +1,14 @@
 /**
- * Generic JSON-over-HTTP transport.
+ * Generic JSON-over-HTTP transport for the Printelyx SaaS API.
  *
- * Framework-free: takes an injectable `fetch`-like function so it can be
- * unit-tested under Node without React Native. The API client layer
- * (`src/services/api/client.ts`) is responsible for base URL, auth headers
- * and endpoint contracts; this module is responsible for timeouts, retry of
- * idempotent requests, JSON parsing and error normalization.
+ * The SaaS response envelope (verified against source, Phase 14.1):
+ *   success: `{ "success": true, "data": <payload>, "meta"?: {...} }`
+ *   failure: `{ "success": false, "error": { "code": string, "message": string, "details"?: unknown } }`
+ * Raw-byte responses (file downloads, receipts) bypass this module.
  *
- * Contract assumed from the backend (documented in API_INTEGRATION_MATRIX.md):
- *  - success: 2xx with a JSON body that is the payload itself (204: no body)
- *  - failure: non-2xx with `{ "error": { "code": string, "message": string, "details"?: unknown } }`
+ * Framework-free: injectable fetch for unit tests. Timeouts, single retry of
+ * idempotent GETs, and error normalization with the SaaS error codes
+ * preserved on the AppError (`code`, e.g. PRICES_CHANGED, UPLOAD_EXPIRED).
  */
 
 import {AppError, errorKindForStatus} from './errors';
@@ -48,7 +47,6 @@ export type RetryPolicy = 'never' | 'once';
 
 export interface HttpRequest {
   method: HttpMethod;
-  /** Full absolute URL. */
   url: string;
   headers?: Record<string, string>;
   body?: string;
@@ -62,7 +60,11 @@ export interface HttpOptions {
   abortControllerFactory: () => AbortControllerLike;
 }
 
-interface ApiErrorBody {
+/** The SaaS success/failure envelope. */
+interface SaasEnvelope {
+  success?: boolean;
+  data?: unknown;
+  meta?: unknown;
   error?: {code?: unknown; message?: unknown; details?: unknown};
 }
 
@@ -81,8 +83,8 @@ function delay(ms: number): Promise<void> {
 }
 
 function extractApiError(status: number, body: unknown): AppError {
-  const parsed = (body ?? {}) as ApiErrorBody;
-  const err = parsed.error ?? {};
+  const envelope = (body ?? {}) as SaasEnvelope;
+  const err = envelope.error ?? {};
   const code = typeof err.code === 'string' ? err.code : undefined;
   const message =
     typeof err.message === 'string' && err.message !== '' ? err.message : `Request failed with status ${status}`;
@@ -136,10 +138,18 @@ export class Http {
           status: response.status,
         });
       }
+      const envelope = body as SaasEnvelope | null | undefined;
       if (response.status >= 200 && response.status < 300) {
-        return body as T;
+        if (envelope && envelope.success === true) {
+          return envelope.data as T;
+        }
+        if (envelope && envelope.success === false) {
+          // An explicit failure envelope with a 2xx status is the error it declares.
+          throw extractApiError(response.status, envelope);
+        }
+        throw new AppError('api', 'The server response was missing the success envelope.', {status: response.status});
       }
-      throw extractApiError(response.status, body);
+      throw extractApiError(response.status, envelope);
     } catch (e) {
       if (timedOut || controller.signal.aborted) {
         throw new AppError('timeout', 'The request timed out. Please try again.', {cause: e});

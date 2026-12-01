@@ -21,12 +21,18 @@ export type TokenGetter = () => Promise<string | null>;
 
 export interface ApiRequest {
   method: HttpMethod;
-  /** Endpoint path starting with `/`, e.g. `/auth/sign-in`. */
+  /** Endpoint path starting with `/` (full SaaS path, e.g. `/api/v1/shops`). */
   path: string;
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
-  /** Supplied for mutations that must be safe to repeat (e.g. order creation). */
-  idempotencyKey?: string;
+  /**
+   * Per-order guest credential (the SaaS order token). When set, the client
+   * sends `X-Order-Token` — verified against source in Phase 14.1
+   * (`withOrderAccess` in the SaaS). The SaaS has no Idempotency-Key
+   * mechanism; idempotency comes from order tokens, chunk checksums and the
+   * place-order orderId semantics — nothing is invented client-side.
+   */
+  orderToken?: string;
   timeoutMs?: number;
   retry?: RetryPolicy;
 }
@@ -103,8 +109,8 @@ export class ApiClient {
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
-    if (req.idempotencyKey) {
-      headers['Idempotency-Key'] = req.idempotencyKey;
+    if (req.orderToken) {
+      headers['X-Order-Token'] = req.orderToken;
     }
     return this.http.request<T>({
       method: req.method,
@@ -121,8 +127,8 @@ export class ApiClient {
     return this.request<T>({method: 'GET', path, query});
   }
 
-  post<T>(path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
-    return this.request<T>({method: 'POST', path, body, idempotencyKey});
+  post<T>(path: string, body?: unknown, options?: {orderToken?: string}): Promise<T> {
+    return this.request<T>({method: 'POST', path, body, orderToken: options?.orderToken});
   }
 
   patch<T>(path: string, body?: unknown): Promise<T> {

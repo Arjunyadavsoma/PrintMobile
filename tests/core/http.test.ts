@@ -8,7 +8,7 @@ class FakeFetch {
   private handlers: FetchLike[] = [];
 
   push(status: number, body?: unknown): void {
-    this.handlers.push(async () => jsonResponse(status, body));
+    this.handlers.push(async () => envelope(status, body));
   }
 
   pushHandler(handler: FetchLike): void {
@@ -33,17 +33,26 @@ class FakeFetch {
   };
 }
 
-function jsonResponse(status: number, body?: unknown): HttpResponseLike {
+/** The REAL SaaS envelope (verified against source in Phase 14.1). */
+function envelope(status: number, body?: unknown): HttpResponseLike {
   return {
     status,
-    json: async () => (body === undefined ? Promise.reject(new Error('no body')) : Promise.resolve(body)),
+    json: async () => Promise.resolve(body),
   };
+}
+
+function ok(data: unknown): {success: true; data: unknown} {
+  return {success: true, data};
+}
+
+function fail(code: string, message: string, details?: unknown): {success: false; error: {code: string; message: string; details?: unknown}} {
+  return {success: false, error: details === undefined ? {code, message} : {code, message, details}};
 }
 
 function request(overrides: Partial<HttpRequest>): HttpRequest {
   return {
     method: 'GET',
-    url: 'https://api.example.com/ping',
+    url: 'https://saas.example/api/v1/ping',
     timeoutMs: 500,
     retry: 'never',
     retryBackoffMs: 1,
@@ -56,45 +65,76 @@ function expectAppError(e: unknown): AppError {
   return e;
 }
 
-test('success returns the parsed JSON body', async () => {
+test('success envelope: data is unwrapped from {success:true, data}', async () => {
   const fake = new FakeFetch();
-  fake.push(200, {id: 'shop-1', name: 'Campus Print'});
+  fake.push(200, ok({shop: 'campus-print'}));
   const http = new Http({fetchFn: fake.fetch});
-  const result = await http.request<{id: string; name: string}>(request({}));
-  assert.deepEqual(result, {id: 'shop-1', name: 'Campus Print'});
+  const result = await http.request<{shop: string}>(request({}));
+  assert.deepEqual(result, {shop: 'campus-print'});
 });
 
-test('204 responses resolve without calling json()', async () => {
+test('204 responses resolve without a body', async () => {
   const fake = new FakeFetch();
   fake.push(204);
   const http = new Http({fetchFn: fake.fetch});
-  const result = await http.request<void>(request({}));
-  assert.equal(result, undefined);
+  assert.equal(await http.request<void>(request({})), undefined);
 });
 
-test('non-2xx responses become AppError with backend code and message', async () => {
+test('error envelope: code, message and details are preserved', async () => {
   const fake = new FakeFetch();
-  fake.push(401, {error: {code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.'}});
+  fake.push(400, fail('VALIDATION_ERROR', 'copies: must be 1..100', {issues: []}));
   const http = new Http({fetchFn: fake.fetch});
-  await assert.rejects(
-    http.request(request({})),
-    (e: unknown) => {
-      const err = expectAppError(e);
-      assert.equal(err.kind, 'unauthorized');
-      assert.equal(err.status, 401);
-      assert.equal(err.code, 'INVALID_CREDENTIALS');
-      assert.equal(err.message, 'Email or password is incorrect.');
-      return true;
-    },
-  );
+  await assert.rejects(http.request(request({})), (e: unknown) => {
+    const err = expectAppError(e);
+    assert.equal(err.kind, 'validation');
+    assert.equal(err.status, 400);
+    assert.equal(err.code, 'VALIDATION_ERROR');
+    assert.equal(err.message, 'copies: must be 1..100');
+    return true;
+  });
 });
 
-test('non-2xx responses without a structured body still map to a kind', async () => {
+test('401 unauthorized; 403 forbidden; 404 not_found; 429 rate_limited', async () => {
+  const fake = new FakeFetch();
+  const http = new Http({fetchFn: fake.fetch});
+  fake.push(401, fail('UNAUTHORIZED', 'Invalid or expired token'));
+  await assert.rejects(http.request(request({})), (e: unknown) => {
+    assert.equal(expectAppError(e).kind, 'unauthorized');
+    return true;
+  });
+  fake.push(403, fail('FORBIDDEN', 'Role is not permitted'));
+  await assert.rejects(http.request(request({})), (e: unknown) => {
+    assert.equal(expectAppError(e).kind, 'forbidden');
+    return true;
+  });
+  fake.push(404, fail('NOT_FOUND', 'Shop not found'));
+  await assert.rejects(http.request(request({})), (e: unknown) => {
+    assert.equal(expectAppError(e).kind, 'not_found');
+    return true;
+  });
+  fake.push(429, fail('RATE_LIMITED', 'Too many attempts'));
+  await assert.rejects(http.request(request({})), (e: unknown) => {
+    assert.equal(expectAppError(e).kind, 'rate_limited');
+    return true;
+  });
+});
+
+test('non-envelope failure bodies still map to a kind', async () => {
   const fake = new FakeFetch();
   fake.push(500, {});
   const http = new Http({fetchFn: fake.fetch});
   await assert.rejects(http.request(request({})), (e: unknown) => {
     assert.equal(expectAppError(e).kind, 'server');
+    return true;
+  });
+});
+
+test('a 2xx without the envelope is rejected, not guessed as success', async () => {
+  const fake = new FakeFetch();
+  fake.push(200, {unexpected: true});
+  const http = new Http({fetchFn: fake.fetch});
+  await assert.rejects(http.request(request({})), (e: unknown) => {
+    assert.equal(expectAppError(e).kind, 'api');
     return true;
   });
 });
@@ -120,36 +160,34 @@ test('requests time out when the server never responds', async () => {
       }),
   );
   const http = new Http({fetchFn: fake.fetch});
-  await assert.rejects(
-    http.request(request({timeoutMs: 25})),
-    (e: unknown) => {
-      assert.ok(expectAppError(e).kind === 'timeout');
-      return true;
-    },
-  );
+  await assert.rejects(http.request(request({timeoutMs: 25})), (e: unknown) => {
+    assert.equal(expectAppError(e).kind, 'timeout');
+    return true;
+  });
 });
 
-test('retry=once retries transient failures a single time and then succeeds', async () => {
+test('retry=once retries transient failures a single time', async () => {
   const fake = new FakeFetch();
-  fake.push(503, {error: {message: 'Temporarily unavailable'}});
-  fake.push(200, {ok: true});
+  fake.push(503, fail('SERVER_ERROR', 'Temporarily unavailable'));
+  fake.push(200, ok({recovered: true}));
   const http = new Http({fetchFn: fake.fetch});
-  const result = await http.request<{ok: boolean}>(request({retry: 'once'}));
-  assert.deepEqual(result, {ok: true});
+  const result = await http.request<{recovered: boolean}>(request({retry: 'once'}));
+  assert.deepEqual(result, {recovered: true});
   assert.equal(fake.callCount, 2);
 });
 
-test('retry=once does not retry non-transient failures', async () => {
+test('retry=once does not retry twice', async () => {
   const fake = new FakeFetch();
-  fake.push(400, {error: {message: 'Bad request'}});
+  fake.push(503, fail('SERVER_ERROR', 'down'));
+  fake.push(503, fail('SERVER_ERROR', 'still down'));
   const http = new Http({fetchFn: fake.fetch});
   await assert.rejects(http.request(request({retry: 'once'})));
-  assert.equal(fake.callCount, 1);
+  assert.equal(fake.callCount, 2, 'exactly one retry');
 });
 
 test('retry=never fails immediately on transient failures', async () => {
   const fake = new FakeFetch();
-  fake.push(503, {error: {message: 'Temporarily unavailable'}});
+  fake.push(503, fail('SERVER_ERROR', 'Temporarily unavailable'));
   const http = new Http({fetchFn: fake.fetch});
   await assert.rejects(http.request(request({retry: 'never'})));
   assert.equal(fake.callCount, 1);
@@ -157,19 +195,19 @@ test('retry=never fails immediately on transient failures', async () => {
 
 test('request headers, method and body are passed through verbatim', async () => {
   const fake = new FakeFetch();
-  fake.push(200, {done: true});
+  fake.push(200, ok({done: true}));
   const http = new Http({fetchFn: fake.fetch});
   await http.request(
     request({
       method: 'POST',
-      url: 'https://api.example.com/orders',
-      headers: {'Content-Type': 'application/json', 'Idempotency-Key': 'abc123'},
-      body: JSON.stringify({shopId: 'shop-1'}),
+      url: 'https://saas.example/api/v1/auth/login',
+      headers: {'Content-Type': 'application/json', 'X-Order-Token': 'tok-123'},
+      body: JSON.stringify({email: 'a@example.com', password: 'x'}),
     }),
   );
   const call = fake.lastCall();
-  assert.equal(call.url, 'https://api.example.com/orders');
+  assert.equal(call.url, 'https://saas.example/api/v1/auth/login');
   assert.equal(call.init.method, 'POST');
-  assert.equal(call.init.headers?.['Idempotency-Key'], 'abc123');
-  assert.equal(call.init.body, JSON.stringify({shopId: 'shop-1'}));
+  assert.equal(call.init.headers?.['X-Order-Token'], 'tok-123');
+  assert.equal(call.init.body, JSON.stringify({email: 'a@example.com', password: 'x'}));
 });

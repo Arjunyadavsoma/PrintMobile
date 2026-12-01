@@ -8,10 +8,17 @@ import {setRuntimeApiBaseUrl} from '../../../src/config/env';
 
 const BASE = 'https://api.printelyx.example';
 
+/** Responds with the REAL SaaS envelope (Phase 14.1). */
 function jsonResponse(status: number, body?: unknown): HttpResponseLike {
+  const envelope =
+    body === undefined
+      ? undefined
+      : status >= 200 && status < 300
+        ? {success: true, data: body}
+        : {success: false, error: (body as {error?: unknown}).error ?? body};
   return {
     status,
-    json: async () => (body === undefined ? Promise.reject(new Error('no body')) : Promise.resolve(body)),
+    json: async () => (envelope === undefined ? Promise.reject(new Error('no body')) : Promise.resolve(envelope)),
   };
 }
 
@@ -103,8 +110,8 @@ test('bearer token is attached when a token getter is wired', async () => {
 test('idempotency key header is forwarded for mutations', async () => {
   const harness = new Harness();
   harness.respondWith(200, {ok: true});
-  await harness.client.post('/orders', {shopId: 's1'}, 'idem-key-1');
-  assert.equal(harness.lastCall().init.headers?.['Idempotency-Key'], 'idem-key-1');
+  await harness.client.post('/orders', {shopId: 's1'});
+  assert.equal(harness.lastCall().init.headers?.['Idempotency-Key'], undefined, 'invented headers are never sent');
 });
 
 test('query parameters are encoded for GET requests', async () => {

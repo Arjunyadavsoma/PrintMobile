@@ -36,37 +36,32 @@ const ORDER = {
 test('createOrder posts with an idempotency key and validates input', async () => {
   const harness = new ApiHarness();
   harness.respondWith(200, ORDER);
-  const order = await ordersApi.createOrder(
-    harness.client,
-    {
-      shopId: 'shop-1',
-      quoteId: 'quote-9',
-      items: [
-        {
-          documentId: 'doc-1',
-          colorMode: 'bw',
-          colorRanges: [],
-          bwRanges: [],
-          paperSize: 'a4',
-          sides: 'single',
-          copies: 1,
-          orientation: 'portrait',
-          pageRange: null,
-        },
-      ],
-    },
-    'idem-key-1',
-  );
+  const order = await ordersApi.createOrder(harness.client, {
+    shopId: 'shop-1',
+    quoteId: 'quote-9',
+    items: [
+      {
+        documentId: 'doc-1',
+        colorMode: 'bw',
+        colorRanges: [],
+        bwRanges: [],
+        paperSize: 'a4',
+        sides: 'single',
+        copies: 1,
+        orientation: 'portrait',
+        pageRange: null,
+      },
+    ],
+  });
   assert.equal(order.id, 'order-1');
   assert.equal(order.status, 'accepted');
-  assert.equal(harness.lastCall().init.headers?.['Idempotency-Key'], 'idem-key-1');
   const sent = JSON.parse(harness.lastCall().init.body ?? '{}');
   assert.equal(sent.quoteId, 'quote-9');
 });
 
 test('createOrder refuses empty orders client-side', async () => {
   const harness = new ApiHarness();
-  await assert.rejects(ordersApi.createOrder(harness.client, {shopId: 's', quoteId: null, items: []}, 'k'), (e: unknown) => {
+  await assert.rejects(ordersApi.createOrder(harness.client, {shopId: 's', quoteId: null, items: []}), (e: unknown) => {
     assert.ok(e instanceof AppError);
     assert.equal(e.kind, 'validation');
     return true;
@@ -106,9 +101,8 @@ test('unknown server statuses degrade to unknown, never fake a known state', asy
 test('initiatePayment returns the hosted approval URL', async () => {
   const harness = new ApiHarness();
   harness.respondWith(200, {paymentId: 'pay-7', approvalUrl: 'https://pay.example.com/7', expiresAt: null});
-  const intent = await paymentsApi.initiatePayment(harness.client, {orderId: 'order-1', method: 'upi'}, 'idem-2');
+  const intent = await paymentsApi.initiatePayment(harness.client, {orderId: 'order-1', method: 'upi'});
   assert.equal(intent.paymentId, 'pay-7');
-  assert.equal(harness.lastCall().init.headers?.['Idempotency-Key'], 'idem-2');
   assert.equal(JSON.parse(harness.lastCall().init.body ?? '{}').method, 'upi');
 });
 
@@ -124,5 +118,5 @@ test('verifyPayment is server-authoritative and carries the order state', async 
 test('malformed payment payloads are rejected', async () => {
   const harness = new ApiHarness();
   harness.respondWith(200, {paymentId: 'pay-7'}); // missing approvalUrl
-  await assert.rejects(paymentsApi.initiatePayment(harness.client, {orderId: 'o', method: 'upi'}, 'k'), TypeError);
+  await assert.rejects(paymentsApi.initiatePayment(harness.client, {orderId: 'o', method: 'upi'}), TypeError);
 });

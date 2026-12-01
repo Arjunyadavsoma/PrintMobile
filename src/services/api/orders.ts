@@ -98,16 +98,15 @@ function requireOrder(value: unknown): Order {
 }
 
 export const ordersApi = {
-  /** Create the order. Must be called with a client-generated idempotency key. */
+  /** LEGACY (pre-Phase-14 contract). Retired in Phase 14.7 — see saas/ordersApi. */
   async createOrder(
     client: ApiClient,
     input: CreateOrderInput,
-    idempotencyKey: string,
   ): Promise<Order> {
     if (input.items.length === 0) {
       throw new AppError('validation', 'An order needs at least one document.');
     }
-    const data = await client.post<unknown>('/orders', input, idempotencyKey);
+    const data = await client.post<unknown>('/orders', input);
     return requireOrder(data);
   },
 

@@ -53,12 +53,12 @@ function requirePaymentVerification(value: unknown): PaymentVerification {
 }
 
 export const paymentsApi = {
+  /** LEGACY (pre-Phase-14 contract). Retired in Phase 14.7 — see saas/ordersApi. */
   async initiatePayment(
     client: ApiClient,
     input: {orderId: string; method: PaymentMethod},
-    idempotencyKey: string,
   ): Promise<PaymentIntent> {
-    const data = await client.post<unknown>('/payments/initiate', input, idempotencyKey);
+    const data = await client.post<unknown>('/payments/initiate', input);
     return requirePaymentIntent(data);
   },
 

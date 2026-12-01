@@ -32,8 +32,8 @@ export interface CheckoutOptions {
 }
 
 export interface CheckoutDeps {
-  createOrder(input: CreateOrderInput, idempotencyKey: string): Promise<Order>;
-  initiatePayment(orderId: string, method: PaymentMethod, idempotencyKey: string): Promise<PaymentIntent>;
+  createOrder(input: CreateOrderInput): Promise<Order>;
+  initiatePayment(orderId: string, method: PaymentMethod): Promise<PaymentIntent>;
   verifyPayment(paymentId: string): Promise<PaymentVerification>;
   openUrl(url: string): Promise<boolean>;
   delay(ms: number): Promise<void>;
@@ -53,9 +53,13 @@ export interface CheckoutState {
   reset(): void;
 }
 
-function newIdempotencyKey(): string {
-  return `chk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
+/**
+ * NOTE (Phase 14.1): the invented `Idempotency-Key` header was removed —
+ * the SaaS does not recognize it. Real idempotency comes from order
+ * tokens, place-order orderId semantics and payment-submission semantics
+ * (see docs/phase-14/01-api-contract-matrix.md). This store is retired in
+ * Phase 14.7 when checkout moves to the real /s/[slug] flow.
+ */
 
 export function createCheckoutStore(deps: CheckoutDeps) {
   return create<CheckoutState>()((set, get) => {
@@ -85,14 +89,9 @@ export function createCheckoutStore(deps: CheckoutDeps) {
       return last;
     };
 
-    const runPayment = async (
-      order: Order,
-      method: PaymentMethod,
-      idempotencyKey: string,
-      options: CheckoutOptions,
-    ): Promise<void> => {
+    const runPayment = async (order: Order, method: PaymentMethod, options: CheckoutOptions): Promise<void> => {
       set({phase: 'initiating-payment', error: null});
-      const intent = await deps.initiatePayment(order.id, method, idempotencyKey);
+      const intent = await deps.initiatePayment(order.id, method);
       set({phase: 'awaiting-approval', paymentId: intent.paymentId});
       const opened = await deps.openUrl(intent.approvalUrl);
       if (!opened) {
@@ -129,18 +128,17 @@ export function createCheckoutStore(deps: CheckoutDeps) {
         if (busy(get().phase)) {
           return;
         }
-        const idempotencyKey = newIdempotencyKey();
-        set({phase: 'creating-order', error: null, order: null, paymentId: null, lastMethod: method});
+                set({phase: 'creating-order', error: null, order: null, paymentId: null, lastMethod: method});
         let order: Order;
         try {
-          order = await deps.createOrder(input, idempotencyKey);
+          order = await deps.createOrder(input);
         } catch (e) {
           set({phase: 'failed', error: toAppError(e)});
           return;
         }
         set({order});
         try {
-          await runPayment(order, method, idempotencyKey, options);
+          await runPayment(order, method, options);
         } catch (e) {
           set({phase: 'failed', error: toAppError(e)});
         }
@@ -176,7 +174,7 @@ export function createCheckoutStore(deps: CheckoutDeps) {
         }
         set({lastMethod: method, error: null});
         try {
-          await runPayment(order, method, newIdempotencyKey(), options);
+          await runPayment(order, method, options);
         } catch (e) {
           set({phase: 'failed', error: toAppError(e)});
         }

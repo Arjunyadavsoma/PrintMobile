@@ -6,10 +6,20 @@ import assert from 'node:assert/strict';
 import {FetchInitLike, FetchLike, HttpResponseLike, Http} from '../../src/core/http';
 import {ApiClient} from '../../src/services/api/client';
 
+/**
+ * Responds with the REAL SaaS envelope: success bodies are wrapped in
+ * `{success: true, data}`; error bodies keep `{success: false, error}`.
+ */
 export function jsonResponse(status: number, body?: unknown): HttpResponseLike {
+  const envelope =
+    body === undefined
+      ? undefined
+      : status >= 200 && status < 300
+        ? {success: true, data: body}
+        : {success: false, error: (body as {error?: unknown}).error ?? body};
   return {
     status,
-    json: async () => (body === undefined ? Promise.reject(new Error('no body')) : Promise.resolve(body)),
+    json: async () => (envelope === undefined ? Promise.reject(new Error('no body')) : Promise.resolve(envelope)),
   };
 }
 

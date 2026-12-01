@@ -9,9 +9,8 @@ import {ordersApi} from '../services/api/orders';
 import {paymentsApi} from '../services/api/payments';
 
 export const useCheckoutStore = createCheckoutStore({
-  createOrder: (input, idempotencyKey) => ordersApi.createOrder(getServices().api, input, idempotencyKey),
-  initiatePayment: (orderId, method, idempotencyKey) =>
-    paymentsApi.initiatePayment(getServices().api, {orderId, method}, idempotencyKey),
+  createOrder: input => ordersApi.createOrder(getServices().api, input),
+  initiatePayment: (orderId, method) => paymentsApi.initiatePayment(getServices().api, {orderId, method}),
   verifyPayment: paymentId => paymentsApi.verifyPayment(getServices().api, paymentId),
   openUrl: async url => {
     try {
