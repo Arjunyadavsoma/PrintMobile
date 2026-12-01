@@ -39,7 +39,7 @@ type RangeKind = 'color' | 'bw';
 
 export function PrintConfigurationScreen({navigation, route}: Props) {
   const theme = useTheme();
-  const shopId = route.params?.shopId ?? '';
+  const shopId = route.params?.slug ?? '';
   const documents = useOrderDraftStore(s => s.documents);
   const updateConfiguration = useOrderDraftStore(s => s.updateConfiguration);
   const removeDocument = useOrderDraftStore(s => s.removeDocument);
@@ -120,7 +120,7 @@ export function PrintConfigurationScreen({navigation, route}: Props) {
               <View>
                 <Button
                   label="See price summary"
-                  onPress={() => navigation.navigate('PriceSummary', {shopId})}
+                  onPress={() => navigation.navigate('PriceSummary', {slug: shopId})}
                   disabled={!canContinue}
                 />
               </View>
@@ -145,7 +145,7 @@ export function PrintConfigurationScreen({navigation, route}: Props) {
                         {pageCount} pages (server-verified)
                       </Text>
                     </View>
-                    <IconButton icon="visibility" label="Preview page plan" onPress={() => navigation.navigate('DocumentPreview', {shopId, documentId: doc.id})} />
+                    <IconButton icon="visibility" label="Preview page plan" onPress={() => navigation.navigate('DocumentPreview', {slug: shopId, documentId: doc.id})} />
                     <IconButton icon="close" label="Remove document" tone="danger" onPress={() => setRemovalTarget(doc.id)} />
                   </View>
 

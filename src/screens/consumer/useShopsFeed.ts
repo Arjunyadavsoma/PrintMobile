@@ -1,94 +1,81 @@
 /**
- * Shops feed: loading, pagination and honest state handling shared by the
- * home and discovery surfaces. Requests go through the registered shops
- * service — screens never call the HTTP client directly.
+ * Shops feed — the REAL discovery contract (Phase 14.4).
+ * `GET /api/shops/nearby` (note: NOT under /v1) with page-based pagination;
+ * the server computes distance (distanceKm), open status, queue counts and
+ * pricing summaries. Without coordinates, search + sort=name still work.
  */
 import {useCallback, useRef, useState} from 'react';
-import {toAppError, AppError} from '../../core/errors';
+import {AppError, toAppError} from '../../core/errors';
 import {getServices} from '../../services/registry';
-import type {Shop, ShopQuery} from '../../services/api/shops';
-
-type Phase = 'loading' | 'ready' | 'error';
+import {shopsApi, NearbyShop, NearbyQuery} from '../../services/api/saas/shopsApi';
 
 export interface ShopsFeed {
-  items: Shop[];
-  phase: Phase;
+  items: NearbyShop[];
+  phase: 'loading' | 'ready' | 'error';
   error: AppError | null;
   refreshing: boolean;
   loadingMore: boolean;
   canLoadMore: boolean;
-  load(query: ShopQuery): void;
+  load(query: NearbyQuery): void;
   refresh(): void;
   loadMore(): void;
 }
 
 export function useShopsFeed(): ShopsFeed {
-  const [items, setItems] = useState<Shop[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [phase, setPhase] = useState<Phase>('loading');
+  const [items, setItems] = useState<NearbyShop[]>([]);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<AppError | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const queryRef = useRef<ShopQuery>({});
+  const queryRef = useRef<NearbyQuery>({});
+  const pageRef = useRef(1);
+  const hasMoreRef = useRef(false);
   const seqRef = useRef(0);
 
-  const fetchPage = useCallback(
-    async (mode: 'initial' | 'refresh' | 'more') => {
-      const query = queryRef.current;
-      const seq = ++seqRef.current;
-      const pageCursor = mode === 'more' && cursor !== null ? cursor : undefined;
-      if (mode === 'initial') {
-        setPhase('loading');
-        setError(null);
-      } else if (mode === 'refresh') {
-        setRefreshing(true);
-        setError(null);
-      } else {
-        setLoadingMore(true);
+  const fetchPage = useCallback(async (mode: 'initial' | 'refresh' | 'more') => {
+    const query = queryRef.current;
+    const page = mode === 'more' ? (pageRef.current ?? 1) + 1 : 1;
+    const seq = ++seqRef.current;
+    if (mode === 'initial') {
+      setPhase('loading');
+      setError(null);
+    } else if (mode === 'refresh') {
+      setRefreshing(true);
+      setError(null);
+    } else {
+      setLoadingMore(true);
+    }
+    try {
+      const services = getServices();
+      const result = await shopsApi.nearbyShops(services.api, {...query, page, limit: query.limit ?? 20});
+      if (seq !== seqRef.current) {
+        return; // superseded by a newer request
       }
-      try {
-        const services = getServices();
-        const page = await services.shops.listShops({...query, cursor: pageCursor, limit: 20});
-        if (seq !== seqRef.current) {
-          return; // a newer request superseded this one
-        }
-        setItems(prev => (pageCursor ? [...prev, ...page.items] : page.items));
-        setCursor(page.nextCursor);
-        setPhase('ready');
-      } catch (e) {
-        if (seq !== seqRef.current) {
-          return;
-        }
-        setError(toAppError(e));
-        setPhase('error');
-      } finally {
-        if (seq === seqRef.current) {
-          setRefreshing(false);
-          setLoadingMore(false);
-        }
+      setItems(prev => (page > 1 ? [...prev, ...result.shops] : result.shops));
+      pageRef.current = page;
+      hasMoreRef.current = result.pagination.hasNext;
+      setPhase('ready');
+    } catch (e) {
+      if (seq !== seqRef.current) {
+        return;
       }
-    },
-    [cursor],
-  );
+      setError(toAppError(e));
+      setPhase('error');
+    } finally {
+      if (seq === seqRef.current) {
+        setRefreshing(false);
+        setLoadingMore(false);
+      }
+    }
+  }, []);
 
   const load = useCallback(
-    (query: ShopQuery) => {
+    (query: NearbyQuery) => {
       queryRef.current = query;
       fetchPage('initial');
     },
     [fetchPage],
   );
-
-  const refresh = useCallback(() => {
-    fetchPage('refresh');
-  }, [fetchPage]);
-
-  const loadMore = useCallback(() => {
-    if (cursor === null || loadingMore || refreshing) {
-      return;
-    }
-    fetchPage('more');
-  }, [cursor, fetchPage, loadingMore, refreshing]);
 
   return {
     items,
@@ -96,9 +83,19 @@ export function useShopsFeed(): ShopsFeed {
     error,
     refreshing,
     loadingMore,
-    canLoadMore: cursor !== null,
+    canLoadMore: hasMoreRef.current,
     load,
-    refresh,
-    loadMore,
+    refresh: useCallback(() => {
+      fetchPage('refresh');
+    }, [fetchPage]),
+    loadMore: useCallback(() => {
+      if (!hasMoreRef.current && pageRef.current === 1) {
+        return;
+      }
+      if (!hasMoreRef.current) {
+        return;
+      }
+      fetchPage('more');
+    }, [fetchPage]),
   };
 }

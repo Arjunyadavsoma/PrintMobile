@@ -21,7 +21,17 @@ import {
 import {toAppError} from '../../core/errors';
 import {getServices} from '../../services/registry';
 import {merchantApi, MerchantShopProfilePatch} from '../../services/api/merchant';
-import {Shop} from '../../services/api/shops';
+/** Legacy shape until Phase 14.9 rewires this screen to /shops/me. */
+type Shop = {
+  name: string;
+  description?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address: string;
+  verified?: boolean;
+  operatingHours?: {day: number; opens: string; closes: string}[] | null;
+  services?: {name: string}[];
+};
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {MerchantStackParamList} from '../../navigation/types';
 

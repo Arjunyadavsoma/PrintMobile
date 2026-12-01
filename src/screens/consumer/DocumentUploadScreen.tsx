@@ -51,7 +51,7 @@ function formatBytes(bytes: number): string {
 
 export function DocumentUploadScreen({navigation, route}: Props) {
   const theme = useTheme();
-  const shopId = route.params?.shopId ?? '';
+  const shopId = route.params?.slug ?? '';
   const setShop = useOrderDraftStore(s => s.setShop);
   const documents = useOrderDraftStore(s => s.documents);
   const addDocument = useOrderDraftStore(s => s.addDocument);
@@ -275,7 +275,7 @@ export function DocumentUploadScreen({navigation, route}: Props) {
         <Divider />
         <Button
           label="Configure printing"
-          onPress={() => navigation.navigate('PrintConfiguration', {shopId})}
+          onPress={() => navigation.navigate('PrintConfiguration', {slug: shopId})}
           disabled={!canContinue}
         />
         {!canContinue && documents.length > 0 ? (

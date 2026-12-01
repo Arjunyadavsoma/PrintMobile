@@ -30,7 +30,7 @@ type Props = NativeStackScreenProps<ConsumerStackParamList, 'PriceSummary'>;
 
 export function PriceSummaryScreen({navigation, route}: Props) {
   const theme = useTheme();
-  const shopId = route.params?.shopId ?? '';
+  const shopId = route.params?.slug ?? '';
   const documents = useOrderDraftStore(s => s.documents);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -88,7 +88,7 @@ export function PriceSummaryScreen({navigation, route}: Props) {
           title="Nothing to price"
           message="Add at least one document with a verified page count first."
           actionLabel="Back to upload"
-          onAction={() => navigation.navigate('DocumentUpload', {shopId})}
+          onAction={() => navigation.navigate('DocumentUpload', {slug: shopId})}
         />
       ) : (
         <View>
@@ -177,7 +177,7 @@ export function PriceSummaryScreen({navigation, route}: Props) {
             <Button label="Recalculate" variant="secondary" icon="refresh" onPress={requestQuote} loading={requesting} disabled={!ready} />
             <Button
               label="Continue to checkout"
-              onPress={() => navigation.navigate('Checkout', {shopId})}
+              onPress={() => navigation.navigate('Checkout', {slug: shopId})}
               disabled={phase !== 'ready' || !quote}
             />
           </View>

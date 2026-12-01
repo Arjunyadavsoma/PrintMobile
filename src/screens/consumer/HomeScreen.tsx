@@ -1,13 +1,12 @@
 /**
- * Consumer home (B1): greeting, location chip, search entry and the real
- * nearby-shops feed. No categories or promotions are invented — sections
- * appear when the backend provides data for them.
+ * Consumer home (real contract, Phase 14.4): greeting, location chip,
+ * search entry and the nearby-shops feed from `GET /api/shops/nearby`.
+ * Distance, open status, queue counts and pricing come from the server.
  */
 import React, {useEffect, useMemo} from 'react';
 import {Pressable, SectionList, StyleSheet, View} from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import {
-  Avatar,
   EmptyState,
   ErrorState,
   Screen,
@@ -16,20 +15,18 @@ import {
   Text,
   useTheme,
 } from '../../design-system';
-import {haversineKm} from '../../core/geo';
+import {formatPaiseAsINR} from '../../services/api/saas/types';
 import {DEFAULT_FILTERS, toShopQueryInput, useDiscoveryStore} from '../../stores/discovery';
-import {useSessionStore} from '../../stores/session';
 import {useLocationStore} from '../../services/location/locationStore';
-import {Shop} from '../../services/api/shops';
 import {useShopsFeed} from './useShopsFeed';
 import {CompositeScreenProps} from '@react-navigation/native';
 import {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
-import {ConsumerTabParamList, ConsumerStackParamList, RootStackParamList} from '../../navigation/types';
+import {ConsumerTabParamList, ConsumerStackParamList} from '../../navigation/types';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<ConsumerTabParamList, 'Home'>,
-  NativeStackScreenProps<ConsumerStackParamList> & NativeStackScreenProps<RootStackParamList>
+  NativeStackScreenProps<ConsumerStackParamList>
 >;
 
 function greeting(): string {
@@ -45,14 +42,16 @@ function greeting(): string {
 
 export function HomeScreen({navigation}: Props) {
   const theme = useTheme();
-  const user = useSessionStore(s => s.user ?? null);
   const locationStatus = useLocationStore(s => s.status);
   const coords = useLocationStore(s => s.coords);
   const requestLocation = useLocationStore(s => s.request);
   const setQuery = useDiscoveryStore(s => s.setQuery);
   const feed = useShopsFeed();
 
-  const query = useMemo(() => toShopQueryInput({query: '', filters: DEFAULT_FILTERS}, coords), [coords]);
+  const query = useMemo(
+    () => toShopQueryInput({query: '', filters: DEFAULT_FILTERS}, coords),
+    [coords],
+  );
 
   useEffect(() => {
     feed.load(query);
@@ -68,18 +67,11 @@ export function HomeScreen({navigation}: Props) {
     return 'Everywhere';
   };
 
-  const sections = useMemo(() => {
-    const nearby = feed.phase === 'loading' ? [] : feed.items;
-    return [{key: 'nearby', data: nearby}];
-  }, [feed.items, feed.phase]);
-
   return (
     <Screen scroll={false}>
       <View style={styles.headerRow}>
         <View>
-          <Text variant="heading">
-            {greeting()}
-          </Text>
+          <Text variant="heading">{greeting()}</Text>
           <Pressable
             onPress={() => requestLocation()}
             accessibilityRole="button"
@@ -99,7 +91,9 @@ export function HomeScreen({navigation}: Props) {
           onPress={() => navigation.navigate('ConsumerTabs', {screen: 'Profile'})}
           accessibilityRole="button"
           accessibilityLabel="Your profile">
-          <Avatar name={user ? user.email.split('@')[0] ?? 'You' : 'You'} size={40} />
+          <View style={[styles.avatarFallback, {backgroundColor: theme.palette.brandSoft}]}>
+            <MaterialIcons name="person" size={20} color={theme.palette.brand.primary} />
+          </View>
         </Pressable>
       </View>
       <Pressable
@@ -116,33 +110,29 @@ export function HomeScreen({navigation}: Props) {
         </Text>
       </Pressable>
       <SectionList
-        sections={sections}
+        sections={[{key: 'nearby', data: feed.phase === 'loading' ? [] : feed.items}]}
         keyExtractor={item => item.id}
         refreshing={feed.refreshing}
         onRefresh={feed.refresh}
         contentContainerStyle={styles.listContent}
         ListHeaderComponent={
           <Text variant="subheading" style={styles.sectionTitle}>
-            {locationStatus === 'granted' ? 'Shops near you' : 'All shops'}
+            {locationStatus === 'granted' ? 'Shops near you' : 'Print shops'}
           </Text>
         }
-        renderItem={({item}: {item: Shop}) => (
+        renderItem={({item}) => (
           <ShopCard
             shop={{
-              id: item.id,
+              id: item.slug,
               name: item.name,
-              imageUrl: item.imageUrl,
-              verified: item.verified,
+              imageUrl: item.image,
               rating: item.rating,
-              openNow: item.openNow,
-              services: item.services.map(service => service.name),
-              distanceKm:
-                coords && item.location
-                  ? haversineKm(coords, {latitude: item.location.latitude, longitude: item.location.longitude})
-                  : null,
-              startingPrice: item.services.find(service => service.basePrice)?.basePrice ?? null,
+              distanceKm: item.distanceKm,
+              startingPrice: `${formatPaiseAsINR(item.pricingSummary.bwA4PerPage)}/page`,
+              services: item.availableServices,
+              openNow: item.acceptingOrders,
             }}
-            onPress={() => navigation.navigate('ShopDetails', {shopId: item.id})}
+            onPress={() => navigation.navigate('ShopDetails', {slug: item.slug})}
           />
         )}
         ListEmptyComponent={
@@ -156,8 +146,8 @@ export function HomeScreen({navigation}: Props) {
           ) : (
             <EmptyState
               icon="storefront"
-              title="No shops yet"
-              message={coords ? 'No print shops match this area right now.' : 'No print shops are published for this server yet.'}
+              title="No shops found"
+              message="No print shops matched this search on your server."
               actionLabel="Try again"
               onAction={() => feed.load(query)}
             />
@@ -172,6 +162,16 @@ const styles = StyleSheet.create({
   headerRow: {
     marginTop: 8,
     marginBottom: 16,
+  },
+  avatarFallback: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'absolute',
+    right: 0,
+    top: 0,
   },
   locationChip: {
     flexDirection: 'row',

@@ -1,7 +1,8 @@
 /**
- * Shop discovery (B2): search, filters, sorting and paginated results.
- * Location is optional — denial degrades to unfiltered discovery, never
- * a dead end. Distances appear only when coordinates are real.
+ * Shop discovery (real contract, Phase 14.4): search, real radius options
+ * (1|3|5|10|25 km), open-now, service filters and page-based results from
+ * `GET /api/shops/nearby`. Location is optional — without it, sort falls
+ * back to name (the SaaS rejects `nearest` without coordinates).
  */
 import React, {useEffect, useMemo, useState} from 'react';
 import {FlatList, StyleSheet, View} from 'react-native';
@@ -18,10 +19,9 @@ import {
   Text,
   useTheme,
 } from '../../design-system';
-import {haversineKm} from '../../core/geo';
-import {toShopQueryInput, useDiscoveryStore} from '../../stores/discovery';
+import {formatPaiseAsINR} from '../../services/api/saas/types';
+import {SERVICE_OPTIONS, toShopQueryInput, useDiscoveryStore} from '../../stores/discovery';
 import {useLocationStore} from '../../services/location/locationStore';
-import type {Shop, ShopSort} from '../../services/api/shops';
 import {useShopsFeed} from './useShopsFeed';
 import {CompositeScreenProps} from '@react-navigation/native';
 import {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
@@ -33,12 +33,7 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<ConsumerStackParamList>
 >;
 
-const RADIUS_OPTIONS = [1, 5, 10, 25] as const;
-const SORT_OPTIONS: {value: ShopSort; label: string}[] = [
-  {value: 'distance', label: 'Distance'},
-  {value: 'rating', label: 'Rating'},
-  {value: 'name', label: 'Name'},
-];
+const RADII = [1, 3, 5, 10, 25] as const;
 
 export function DiscoverScreen({navigation}: Props) {
   const theme = useTheme();
@@ -70,14 +65,12 @@ export function DiscoverScreen({navigation}: Props) {
   return (
     <Screen scroll={false}>
       <View style={styles.searchRow}>
-        <View style={styles.searchWrap}>
-          <SearchField
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search shops, services, places"
-            accessibilityLabel="Search print shops"
-          />
-        </View>
+        <SearchField
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search shops, services, places"
+          accessibilityLabel="Search print shops"
+        />
       </View>
       <FlatList
         data={feed.items}
@@ -91,23 +84,20 @@ export function DiscoverScreen({navigation}: Props) {
           <View style={styles.chipsRow}>
             <FilterChip label="Open now" selected={filters.openNow} onToggle={() => setFilters({openNow: !filters.openNow})} />
             <FilterChip
-              label="Color printing"
-              selected={filters.colorCapable}
-              onToggle={() => setFilters({colorCapable: !filters.colorCapable})}
+              label={filters.service ? SERVICE_OPTIONS.find(option => option.value === filters.service)?.label ?? 'Service' : 'Any service'}
+              selected={filters.service !== null}
+              onToggle={() => setSheet('distance')}
             />
             <FilterChip
               label={filters.radiusKm === null ? 'Any distance' : `Within ${filters.radiusKm} km`}
               selected={filters.radiusKm !== null}
               onToggle={() => setSheet('distance')}
             />
-            {SORT_OPTIONS.map(option => (
-              <FilterChip
-                key={option.value}
-                label={`Sort: ${option.label}`}
-                selected={filters.sort === option.value}
-                onToggle={() => setFilters({sort: option.value})}
-              />
-            ))}
+            <FilterChip
+              label={locationStatus === 'granted' && filters.sort === 'nearest' ? 'Sort: nearest' : 'Sort: name'}
+              selected={locationStatus === 'granted' && filters.sort === 'nearest'}
+              onToggle={() => setFilters({sort: filters.sort === 'nearest' ? 'name' : 'nearest'})}
+            />
           </View>
         }
         ListEmptyComponent={
@@ -121,11 +111,7 @@ export function DiscoverScreen({navigation}: Props) {
             <EmptyState
               icon="search-off"
               title="No shops found"
-              message={
-                query !== ''
-                  ? `No shops match "${query.trim()}". Try a different search or clear filters.`
-                  : 'No shops match the current filters.'
-              }
+              message={query !== '' ? `No shops match "${query.trim()}".` : 'No shops match the current filters.'}
               actionLabel="Clear filters"
               onAction={reset}
             />
@@ -138,22 +124,19 @@ export function DiscoverScreen({navigation}: Props) {
             </View>
           ) : null
         }
-        renderItem={({item}: {item: Shop}) => (
+        renderItem={({item}) => (
           <ShopCard
             shop={{
-              id: item.id,
+              id: item.slug,
               name: item.name,
-              imageUrl: item.imageUrl,
-              verified: item.verified,
+              imageUrl: item.image,
               rating: item.rating,
-              openNow: item.openNow,
-              services: item.services.map(service => service.name),
-              distanceKm:
-                coords && item.location
-                  ? haversineKm(coords, {latitude: item.location.latitude, longitude: item.location.longitude})
-                  : null,
+              distanceKm: item.distanceKm,
+              startingPrice: `${formatPaiseAsINR(item.pricingSummary.bwA4PerPage)}/page`,
+              services: item.availableServices,
+              openNow: item.acceptingOrders,
             }}
-            onPress={() => navigation.navigate('ShopDetails', {shopId: item.id})}
+            onPress={() => navigation.navigate('ShopDetails', {slug: item.slug, summary: item})}
           />
         )}
       />
@@ -165,29 +148,43 @@ export function DiscoverScreen({navigation}: Props) {
           <Button label="Turn on" variant="ghost" onPress={() => requestLocation()} block={false} />
         </View>
       )}
-      <BottomSheet visible={sheet === 'distance'} title="Distance" onClose={() => setSheet('none')}>
+      <BottomSheet visible={sheet === 'distance'} title="Filters" onClose={() => setSheet('none')}>
         <Text variant="body" color="secondary" style={styles.sheetIntro}>
-          Radius search needs your location.
-          {locationStatus !== 'granted' ? ' Turn it on below, or browse everywhere.' : ''}
+          Radius search needs your location. Service filters apply everywhere.
+        </Text>
+        <Text variant="subheading" style={styles.sheetSection}>
+          Service
+        </Text>
+        <View style={styles.sheetOptions}>
+          <FilterChip
+            label="Any service"
+            selected={filters.service === null}
+            onToggle={() => setFilters({service: null})}
+          />
+          {SERVICE_OPTIONS.map(option => (
+            <FilterChip
+              key={option.value}
+              label={option.label}
+              selected={filters.service === option.value}
+              onToggle={() => setFilters({service: filters.service === option.value ? null : option.value})}
+            />
+          ))}
+        </View>
+        <Text variant="subheading" style={styles.sheetSection}>
+          Distance
         </Text>
         <View style={styles.sheetOptions}>
           <FilterChip
             label="Any distance"
             selected={filters.radiusKm === null}
-            onToggle={() => {
-              setFilters({radiusKm: null});
-              setSheet('none');
-            }}
+            onToggle={() => setFilters({radiusKm: null})}
           />
-          {RADIUS_OPTIONS.map(km => (
+          {RADII.map(km => (
             <FilterChip
               key={km}
               label={`Within ${km} km`}
               selected={filters.radiusKm === km}
-              onToggle={() => {
-                setFilters({radiusKm: filters.radiusKm === km ? null : km});
-                setSheet('none');
-              }}
+              onToggle={() => setFilters({radiusKm: filters.radiusKm === km ? null : km})}
             />
           ))}
         </View>
@@ -212,9 +209,6 @@ const styles = StyleSheet.create({
   searchRow: {
     marginTop: 8,
     marginBottom: 8,
-  },
-  searchWrap: {
-    borderRadius: 12,
   },
   chipsRow: {
     flexDirection: 'row',
@@ -247,6 +241,9 @@ const styles = StyleSheet.create({
   },
   sheetIntro: {
     marginBottom: 16,
+  },
+  sheetSection: {
+    marginBottom: 8,
   },
   sheetOptions: {
     flexDirection: 'row',

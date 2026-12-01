@@ -25,12 +25,12 @@ export type ConsumerTabParamList = {
 
 export type ConsumerStackParamList = {
   ConsumerTabs: NavigatorScreenParams<ConsumerTabParamList> | undefined;
-  ShopDetails: {shopId: string} | undefined;
-  DocumentUpload: {shopId: string} | undefined;
-  PrintConfiguration: {shopId: string} | undefined;
-  DocumentPreview: {shopId: string; documentId: string} | undefined;
-  PriceSummary: {shopId: string} | undefined;
-  Checkout: {shopId: string} | undefined;
+  ShopDetails: {slug: string; summary?: import('../services/api/saas/shopsApi').NearbyShop} | undefined;
+  DocumentUpload: {slug: string} | undefined;
+  PrintConfiguration: {slug: string} | undefined;
+  DocumentPreview: {slug: string; documentId: string} | undefined;
+  PriceSummary: {slug: string} | undefined;
+  Checkout: {slug: string} | undefined;
   OrderConfirmation: {orderId: string} | undefined;
   OrderDetails: {orderId: string} | undefined;
   NotificationSettings: undefined;

@@ -11,11 +11,9 @@ import {AppError} from '../core/errors';
 import {Logger} from '../core/logger';
 import {TokenStorage} from '../core/tokenStorage';
 import {ApiClient} from './api/client';
-import {ShopsService} from './api/shopsService';
 
 export interface AppServices {
   api: ApiClient;
-  shops: ShopsService;
   storage: TokenStorage;
   logger: Logger;
 }

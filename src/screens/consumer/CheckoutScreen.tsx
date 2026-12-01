@@ -38,7 +38,7 @@ const PAYMENT_METHODS: {value: PaymentMethod; label: string}[] = [
 
 export function CheckoutScreen({navigation, route}: Props) {
   const theme = useTheme();
-  const shopId = route.params?.shopId ?? '';
+  const shopId = route.params?.slug ?? '';
   const documents = useOrderDraftStore(s => s.documents);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quotePhase, setQuotePhase] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -121,7 +121,7 @@ export function CheckoutScreen({navigation, route}: Props) {
           title="Nothing to check out"
           message="Add at least one document first."
           actionLabel="Back to upload"
-          onAction={() => navigation.navigate('DocumentUpload', {shopId})}
+          onAction={() => navigation.navigate('DocumentUpload', {slug: shopId})}
         />
       ) : (
         <View>

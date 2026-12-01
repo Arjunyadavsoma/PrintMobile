@@ -1,15 +1,16 @@
 /**
- * Shop details (B3): gallery, identity, contact and directions actions,
- * operating hours, services and pricing — all from the backend shop
- * record. The order CTA starts the document flow (Phase 5).
+ * Shop details (real contract, Phase 14.4): slug-based. Display data comes
+ * from the discovery card (nearby payload, passed via route params) plus
+ * `GET /api/v1/shops/[slug]` (name, UPI, pricing config, privacy policy
+ * numbers). Nothing is fabricated: fields the SaaS does not provide
+ * (ratings, reviews) are not shown.
  */
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {Dimensions, FlatList, Image, Linking, Share, StyleSheet, View} from 'react-native';
+import {Linking, Share, StyleSheet, View} from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import {
   Button,
   Card,
-  Divider,
   EmptyState,
   ErrorState,
   IconButton,
@@ -19,74 +20,60 @@ import {
   Text,
   useTheme,
 } from '../../design-system';
-import {AppError, toAppError} from '../../core/errors';
-import {directionsUrl, formatDistanceKm, haversineKm} from '../../core/geo';
+import {toAppError} from '../../core/errors';
+import {directionsUrl} from '../../core/geo';
+import {formatPaiseAsINR} from '../../services/api/saas/types';
 import {getServices} from '../../services/registry';
-import {useLocationStore} from '../../services/location/locationStore';
-import type {Shop} from '../../services/api/shops';
+import {shopsApi, ShopInfo, NearbyShop} from '../../services/api/saas/shopsApi';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {ConsumerStackParamList} from '../../navigation/types';
 
 type Props = NativeStackScreenProps<ConsumerStackParamList, 'ShopDetails'>;
 
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
 export function ShopDetailsScreen({navigation, route}: Props) {
   const theme = useTheme();
-  const shopId = route.params?.shopId ?? '';
-  const [shop, setShop] = useState<Shop | null>(null);
+  const slug = route.params?.slug ?? '';
+  const summary: NearbyShop | undefined = route.params?.summary;
+  const [info, setInfo] = useState<ShopInfo | null>(null);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [error, setError] = useState<AppError | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const coords = useLocationStore(s => s.coords);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const services = getServices();
-      const result = await services.shops.getShop(shopId);
-      setShop(result);
+      const result = await shopsApi.getShopInfo(services.api, slug);
+      setInfo(result);
       setPhase('ready');
       setError(null);
     } catch (e) {
-      setError(toAppError(e));
+      setError(toAppError(e).message);
       setPhase('error');
     }
-  }, [shopId]);
+  }, [slug]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
+  const name = summary?.name ?? info?.name ?? slug;
+  const openDirections = () => {
+    if (summary?.latitude != null && summary?.longitude != null) {
+      Linking.openURL(
+        directionsUrl({latitude: summary.latitude, longitude: summary.longitude}),
+      ).catch(() => undefined);
+    }
+  };
 
-  const distanceKm = useMemo(() => {
-    if (!coords || !shop?.location) {
+  const pricingRows = useMemo(() => {
+    if (!summary) {
       return null;
     }
-    return haversineKm(coords, {latitude: shop.location.latitude, longitude: shop.location.longitude});
-  }, [coords, shop]);
-
-  const openDirections = () => {
-    if (shop?.location) {
-      Linking.openURL(directionsUrl(shop.location)).catch(() => undefined);
-    }
-  };
-
-  const callShop = () => {
-    if (shop?.phone) {
-      Linking.openURL(`tel:${shop.phone}`).catch(() => undefined);
-    }
-  };
-
-  const shareShop = () => {
-    if (shop) {
-      Share.share({message: `Print your documents at ${shop.name} — found on Printelyx.`}).catch(() => undefined);
-    }
-  };
+    return [
+      {label: 'Black & white A4', value: summary.pricingSummary.bwA4PerPage},
+      {label: 'Color A4', value: summary.pricingSummary.colorA4PerPage},
+      {label: 'Minimum order', value: summary.pricingSummary.minOrderValue},
+    ];
+  }, [summary]);
 
   if (phase === 'loading') {
     return (
@@ -99,148 +86,112 @@ export function ShopDetailsScreen({navigation, route}: Props) {
     );
   }
 
-  if (phase === 'error' || !shop) {
+  if (phase === 'error') {
     return (
       <Screen scroll={false}>
         <View style={styles.topBar}>
           <IconButton icon="arrow-back" label="Go back" onPress={() => navigation.goBack()} />
         </View>
-        <ErrorState message={error?.message ?? 'This shop could not be loaded.'} retryable onRetry={load} />
+        <ErrorState message={error ?? 'This shop could not be loaded.'} retryable onRetry={load} />
       </Screen>
     );
   }
 
-  const covers = (shop.coverImages ?? (shop.imageUrl ? [shop.imageUrl] : []));
-
   return (
-    <Screen refresh refreshing={refreshing} onRefresh={refresh} padded={false}>
+    <Screen refresh refreshing={false} onRefresh={load} padded={false}>
       <View style={styles.topBar}>
         <IconButton icon="arrow-back" label="Go back" onPress={() => navigation.goBack()} />
-        <View style={styles.topBarActions}>
-          <IconButton icon="share" label="Share this shop" onPress={shareShop} />
-        </View>
+        <IconButton
+          icon="directions"
+          label="Open directions"
+          onPress={openDirections}
+        />
+        <IconButton
+          icon="share"
+          label="Share this shop"
+          onPress={() =>
+            Share.share({message: `Print your documents at ${name} — found on Printelyx.`}).catch(() => undefined)
+          }
+        />
       </View>
       <View style={styles.inner}>
-        <FlatList
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          data={covers.length > 0 ? covers : [null]}
-          keyExtractor={(item, index) => (item ?? `cover-${index}`)}
-          renderItem={({item}) =>
-            item ? (
-              <Image
-                source={{uri: item}}
-                style={styles.cover}
-                accessibilityLabel={`${shop.name} photo`}
-              />
-            ) : (
-              <View style={[styles.cover, styles.coverFallback, {backgroundColor: theme.palette.brandSoft}]}>
-                <MaterialIcons name="print" size={48} color={theme.palette.brand.primary} />
-              </View>
-            )
-          }
-          style={styles.carousel}
-        />
-        <Text variant="title" style={styles.name}>
-          {shop.name}
-        </Text>
+        <Text variant="title">{name}</Text>
         <View style={styles.metaRow}>
-          {shop.verified ? (
-            <View style={styles.verified}>
-              <MaterialIcons name="verified" size={16} color={theme.palette.brand.primary} />
-              <Text variant="caption" style={{color: theme.palette.brand.primary}}>
-                Verified
-              </Text>
-            </View>
+          {summary?.acceptingOrders != null ? (
+            <StatusBadge
+              label={summary.acceptingOrders ? 'Accepting orders' : 'Not accepting orders'}
+              tone={summary.acceptingOrders ? 'success' : 'neutral'}
+            />
           ) : null}
-          {shop.rating != null ? (
-            <View style={styles.rating}>
-              <MaterialIcons name="star" size={15} color={theme.palette.semantic.warning} />
-              <Text variant="caption">{shop.rating.toFixed(1)}</Text>
-            </View>
+          {summary?.queueCount != null ? (
+            <Text variant="caption" color="muted">
+              {summary.queueCount} in queue
+            </Text>
           ) : null}
-          {shop.openNow != null ? (
-            <StatusBadge label={shop.openNow ? 'Open now' : 'Closed'} tone={shop.openNow ? 'success' : 'neutral'} />
-          ) : null}
+          {summary?.waitMinutes != null ? <Text variant="caption" color="muted">· ~{summary.waitMinutes} min wait</Text> : null}
         </View>
-        <Card elevation="none" style={styles.infoCard}>
-          <View style={styles.infoRow}>
-            <MaterialIcons name="place" size={20} color={theme.palette.inkSecondary} />
-            <View style={styles.infoText}>
-              <Text variant="body">{shop.address}</Text>
-              {distanceKm !== null ? (
-                <Text variant="caption" color="muted">
-                  {formatDistanceKm(distanceKm)} away
-                </Text>
-              ) : null}
+        {summary?.address ? (
+          <Card elevation="none" style={styles.infoCard}>
+            <View style={styles.infoRow}>
+              <MaterialIcons name="place" size={20} color={theme.palette.inkSecondary} />
+              <View style={styles.infoText}>
+                <Text variant="body">{summary.address}</Text>
+                {summary.distanceLabel ?? (summary.distanceKm != null ? `${summary.distanceKm} km away` : null) ? (
+                  <Text variant="caption" color="muted">
+                    {summary.distanceLabel ?? `${summary.distanceKm} km away`}
+                  </Text>
+                ) : null}
+              </View>
             </View>
+          </Card>
+        ) : null}
+        {summary?.availableServices && summary.availableServices.length > 0 ? (
+          <View style={styles.servicesRow}>
+            {summary.availableServices.map(service => (
+              <View key={service} style={[styles.serviceChip, {backgroundColor: theme.palette.brandFaint}]}>
+                <Text variant="micro" color="secondary">
+                  {service.replace(/_/g, ' ')}
+                </Text>
+              </View>
+            ))}
           </View>
-          {shop.phone ? (
-            <>
-              <Divider />
-              <View style={styles.infoRow}>
-                <MaterialIcons name="call" size={20} color={theme.palette.inkSecondary} />
-                <Text variant="body" style={styles.infoText}>
-                  {shop.phone}
+        ) : null}
+        {pricingRows ? (
+          <Card elevation="none" style={styles.infoCard}>
+            <Text variant="subheading">Pricing</Text>
+            {pricingRows.map(row => (
+              <View key={row.label} style={styles.priceRow}>
+                <Text variant="body">{row.label}</Text>
+                <Text variant="body" weight="600">
+                  {formatPaiseAsINR(row.value)}
+                  {row.label === 'Minimum order' ? '' : '/page'}
                 </Text>
-              </View>
-            </>
-          ) : null}
-          {shop.operatingHours && shop.operatingHours.length > 0 ? (
-            <>
-              <Divider />
-              <View style={styles.infoRow}>
-                <MaterialIcons name="schedule" size={20} color={theme.palette.inkSecondary} />
-                <View style={styles.hoursWrap}>
-                  {shop.operatingHours
-                    .slice()
-                    .sort((a, b) => a.day - b.day)
-                    .map(entry => (
-                      <View key={entry.day} style={styles.hoursRow}>
-                        <Text variant="caption" color="secondary">
-                          {DAY_NAMES[entry.day] ?? `Day ${entry.day}`}
-                        </Text>
-                        <Text variant="caption" color="muted">
-                          {entry.opens} – {entry.closes}
-                        </Text>
-                      </View>
-                    ))}
-                </View>
-              </View>
-            </>
-          ) : null}
-        </Card>
-        <View style={styles.actionsRow}>
-          <Button label="Directions" variant="secondary" icon="directions" onPress={openDirections} disabled={!shop.location} style={styles.actionButton} />
-          <Button label="Call" variant="secondary" icon="call" onPress={callShop} disabled={!shop.phone} style={styles.actionButton} />
-        </View>
-        <Text variant="heading" style={styles.sectionTitle}>
-          Services & pricing
-        </Text>
-        {shop.services.length > 0 ? (
-          <Card elevation="none" style={styles.servicesCard}>
-            {shop.services.map((service, index) => (
-              <View key={service.id}>
-                {index > 0 ? <Divider /> : null}
-                <View style={styles.serviceRow}>
-                  <View style={styles.serviceText}>
-                    <Text variant="body">{service.name}</Text>
-                    {service.supportsColor ? (
-                      <Text variant="caption" color="muted">
-                        Color supported
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Text variant="subheading">{service.basePrice ?? ''}</Text>
-                </View>
               </View>
             ))}
           </Card>
         ) : (
-          <EmptyState icon="print" title="No published services" message="This shop has not published services yet." />
+          <EmptyState icon="request-quote" title="Pricing not published" message="This shop has not published pricing yet." />
         )}
-        <Button label="Start an order" onPress={() => navigation.navigate('DocumentUpload', {shopId: shop.id})} style={styles.cta} />
+        {info?.privacy ? (
+          <Card elevation="none" style={styles.infoCard}>
+            <Text variant="subheading">File privacy</Text>
+            <Text variant="caption" color="secondary">
+              Download links expire after {info.privacy.downloadUrlsExpireSeconds / 60} minutes; uploaded files are
+              auto-deleted {info.privacy.autoDeleteAfterCollectSeconds / 60} minutes after pickup.
+            </Text>
+          </Card>
+        ) : null}
+        <Button
+          label="Start an order"
+          onPress={() => navigation.navigate('DocumentUpload', {slug})}
+          disabled={summary?.acceptingOrders === false}
+          style={styles.cta}
+        />
+        {summary?.acceptingOrders === false ? (
+          <Text variant="caption" color="muted" align="center" style={styles.closedNote}>
+            This shop is not accepting orders right now.
+          </Text>
+        ) : null}
       </View>
     </Screen>
   );
@@ -254,91 +205,51 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  topBarActions: {
-    flexDirection: 'row',
-  },
   inner: {
     padding: 16,
     maxWidth: 640,
     width: '100%',
     alignSelf: 'center',
-  },
-  carousel: {
-    borderRadius: 16,
-    overflow: 'hidden',
-  },
-  cover: {
-    width: Dimensions.get('window').width - 32,
-    height: 200,
-  },
-  coverFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  name: {
-    marginTop: 16,
+    paddingBottom: 32,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    flexWrap: 'wrap',
     marginTop: 8,
-  },
-  verified: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  rating: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
   },
   infoCard: {
     marginTop: 16,
-    gap: 4,
   },
   infoRow: {
     flexDirection: 'row',
     gap: 12,
-    paddingVertical: 12,
+    paddingVertical: 4,
   },
   infoText: {
     flex: 1,
   },
-  hoursWrap: {
-    flex: 1,
-    gap: 4,
-  },
-  hoursRow: {
+  servicesRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 6,
     marginTop: 16,
   },
-  actionButton: {
-    flex: 1,
-  },
-  sectionTitle: {
-    marginTop: 24,
-    marginBottom: 12,
-  },
-  servicesCard: {
+  serviceChip: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  serviceRow: {
+  priceRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    gap: 12,
-  },
-  serviceText: {
-    flex: 1,
+    justifyContent: 'space-between',
+    paddingVertical: 8,
   },
   cta: {
     marginTop: 24,
+  },
+  closedNote: {
+    marginTop: 8,
   },
 });
