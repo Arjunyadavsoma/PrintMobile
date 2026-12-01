@@ -62,6 +62,7 @@ export type AdminStackParamList = {
   AdminOrders: undefined;
   AdminPayments: undefined;
   AdminConfig: undefined;
+  AccountOverview: undefined;
 };
 
 export type RootStackParamList = {
@@ -72,6 +73,7 @@ export type RootStackParamList = {
   AccountOverview: undefined;
   Consumer: undefined;
   Merchant: undefined;
+  Admin: undefined;
 };
 
 export const MAIN_TAB_LABELS = {

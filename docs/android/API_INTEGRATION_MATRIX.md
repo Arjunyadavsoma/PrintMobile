@@ -128,13 +128,14 @@ remain *to verify* — see `PRINTEXE_INTEGRATION.md` (TD-005).
 
 | Endpoint | Method | Auth | Request | Response | Status |
 |---|---|---|---|---|---|
-| `/admin/overview` | GET | admin | – | platform stats | Planned |
-| `/admin/shops` | GET | admin | `?query&status&cursor&limit` | paged shops | Planned |
-| `/admin/users` | GET | admin | `?query&role&cursor&limit` | paged users | Planned |
-| `/admin/orders` | GET | admin | `?status&cursor&limit` | paged orders | Planned |
-| `/admin/payments` | GET | admin | `?status&cursor&limit` | paged payments | Planned |
-| `/admin/config` | GET | admin | – | platform config | Planned |
+| `/admin/overview` | GET | admin | – | platform stats + system health | Contract (implemented) |
+| `/admin/shops` | GET | admin | `?search&status` | paged shops | Contract (implemented) |
+| `/admin/shops/{id}/verification` | PATCH | admin | `{verified}` | `204` | Contract (implemented) |
+| `/admin/shops/{id}/suspension` | PATCH | admin | `{suspended}` | `204` | Contract (implemented) |
+| `/admin/users` | GET | admin | `?search&role` | paged users | Contract (implemented) |
+| `/admin/orders` | GET | admin | `?search` | paged orders | Contract (implemented) |
+| `/admin/payments` | GET | admin | `?search` | paged payments | Contract (implemented) |
+| `/admin/config` | GET | admin | – | platform config | **Not implemented** — read-only notice screen (no config API exists; documented limitation) |
 
-All admin rows are **Planned**; authorization must be enforced
-server-side (the brief, §3.3) — client-side role checks are not
-authorization.
+Authorization is enforced server-side for every admin row; the client's
+role check only decides which navigation tree to render.

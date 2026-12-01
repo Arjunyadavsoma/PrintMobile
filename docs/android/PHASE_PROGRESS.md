@@ -15,7 +15,8 @@ GitHub Actions runs.
 | 6 | Checkout, payment and order management | `3bb0178` | `tsc` pass; `eslint` pass; `node --test` 101/101 pass (checkout state machine, orders, payments) | android-ci | Complete |
 | 7 | Order tracking, notifications, profile and support | `e8a88e4` | `tsc` pass; `eslint` pass; `node --test` 107/107 pass (notifications, order tabs) | android-ci | Complete |
 | 8 | Merchant operations | `784dc3c` | `tsc` pass; `eslint` pass; `node --test` 114/114 pass (merchant API, transitions, pricing, analytics) | android-ci | Complete |
-| 9 | PrintEXE device integration (status surface + pairing) | (pending) | `tsc` pass; `eslint` pass; `node --test` 119/119 pass (devices, job states incl. uncertain) | android-ci pending | In progress |
+| 9 | PrintEXE device integration (status surface + pairing) | `202dab5` | `tsc` pass; `eslint` pass; `node --test` 119/119 pass (devices, job states incl. uncertain) | android-ci | Complete |
+| 10 | Authorized administration | (pending) | `tsc` pass; `eslint` pass; `node --test` 126/126 pass (admin API, filters, actions) | android-ci pending | In progress |
 
 ## Phase notes
 

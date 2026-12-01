@@ -92,7 +92,7 @@ export function MerchantPrintersScreen({navigation}: Props) {
             <EmptyState
               icon="print"
               title="No devices paired yet"
-              message='Pair PrintEXE on your Windows PC to receive print jobs from this shop.'
+              message="Pair PrintEXE on your Windows PC to receive print jobs from this shop."
             />
           )
         }
