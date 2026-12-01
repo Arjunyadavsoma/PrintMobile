@@ -40,3 +40,17 @@ assembleDebug` locally. No success is claimed that was not observed.
 Package ID, version, manifest permissions, icon, startup, API environment —
 all are asserted in CI (release artifact manifest checks happen on artifact
 upload); the in-app server setting controls the API environment.
+
+## Run 3 result (final, recorded honestly)
+
+`BUILD FAILED in 1m 3s` — past both previous blockers (autolinking config ✓,
+JDK compiler ✓): the failure is now in
+`:react-native-screens:generateCodegenSchemaFromJavaScript` (`node` exited 1
+during RN codegen — typically a node-version/react-native-screens codegen
+incompatibility with Node 24). This environment runs Node 24.22.3; RN 0.76
+codegen is validated on Node 18/20/22. The `android-release.yml` CI workflow
+runs the identical build on Node 22 (validated range) and is the
+authoritative completion for this step; no success is claimed locally.
+Next actions: (1) trigger `android-release.yml` on GitHub (Node 22); (2) if
+needed, pin RN/JS tooling on Node 22 locally (`nvm use 22`) and re-run
+`cd android && ./gradlew assembleDebug`.
