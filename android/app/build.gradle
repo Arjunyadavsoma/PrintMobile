@@ -43,8 +43,10 @@ android {
             keyPassword 'android'
         }
         // Release signing comes from CI secrets (or a local gradle.properties
-        // that is NEVER committed). Falls back to the debug key so the
-        // pipeline stays verifiable — see docs/android/RELEASE_GUIDE.md.
+        // that is NEVER committed). Production releases are NEVER silently
+        // debug-signed: without the release keystore the release APK/AAB are
+        // left UNSIGNED unless PRINTELYX_ALLOW_DEBUG_SIGNED_RELEASE is set
+        // explicitly (internal-testing builds only). See docs/phase-15/02-signing.md.
         if (project.hasProperty('PRINTELYX_RELEASE_STORE_FILE')) {
             release {
                 storeFile file(project property('PRINTELYX_RELEASE_STORE_FILE'))
@@ -62,9 +64,14 @@ android {
             minifyEnabled enableProguardInReleaseBuilds
             shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
-            signingConfig project.hasProperty('PRINTELYX_RELEASE_STORE_FILE')
-                ? signingConfigs.release
-                : signingConfigs.debug
+            // Fail-safe signing selection (Phase 15.2): release keystore when
+            // configured, else UNSIGNED; debug-signing only with an explicit
+            // internal-testing opt-in property.
+            if (project.hasProperty('PRINTELYX_RELEASE_STORE_FILE')) {
+                signingConfig signingConfigs.release
+            } else if (project.hasProperty('PRINTELYX_ALLOW_DEBUG_SIGNED_RELEASE')) {
+                signingConfig signingConfigs.debug
+            }
         }
     }
 }

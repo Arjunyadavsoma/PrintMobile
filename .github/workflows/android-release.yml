@@ -38,6 +38,49 @@ jobs:
       - name: Dependency audit (non-blocking report)
         run: npm audit --audit-level=high || true
 
+      # Phase 15.2: a PRODUCTION release (tag v*) must never be debug-signed.
+      # Hard-fail before building anything if any signing secret is missing.
+      - name: Gate production signing configuration (tag builds)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=0
+          [ -n "$KEYSTORE_BASE64" ]   || { echo "::error::GitHub secret KEYSTORE_BASE64 is not set. A production release (tag v*) must be signed with the release keystore — debug signing is not allowed. See docs/phase-15/02-signing.md."; missing=1; }
+          [ -n "$KEYSTORE_PASSWORD" ] || { echo "::error::GitHub secret KEYSTORE_PASSWORD is not set. See docs/phase-15/02-signing.md."; missing=1; }
+          [ -n "$KEY_ALIAS" ]         || { echo "::error::GitHub secret KEY_ALIAS is not set. See docs/phase-15/02-signing.md."; missing=1; }
+          [ -n "$KEY_PASSWORD" ]      || { echo "::error::GitHub secret KEY_PASSWORD is not set. See docs/phase-15/02-signing.md."; missing=1; }
+          exit $missing
+
+      - name: Configure release signing (release keystore, or explicit internal-testing opt-in)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo -n "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            {
+              echo "PRINTELYX_RELEASE_STORE_FILE=release.keystore"
+              echo "PRINTELYX_RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "PRINTELYX_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+              echo "PRINTELYX_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> android/gradle.properties
+            echo "signing=release-keystore" >> build-metadata.txt
+          else
+            # Explicit opt-in required by the Gradle config: without it the
+            # release APK/AAB come out UNSIGNED instead of debug-signed.
+            # Tag builds can never reach here (gate above), so this is the
+            # internal-testing path only.
+            echo "PRINTELYX_ALLOW_DEBUG_SIGNED_RELEASE=true" >> android/gradle.properties
+            echo "signing=debug-key (INTERNAL TESTING ONLY - not a production release)" >> build-metadata.txt
+            echo "::warning::Release secrets not set - building the INTERNAL-TESTING (debug-signed) release artifacts. Production tags will fail until the secrets exist. See docs/phase-15/02-signing.md."
+          fi
+
       - name: Build debug APK
         run: |
           cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties && ./gradlew assembleDebug --stacktrace
@@ -49,24 +92,44 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Build release artifacts (signed only when secrets exist)
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Build release artifacts
         run: |
-          cd android
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo -n "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
-            echo "PRINTELYX_RELEASE_STORE_FILE=release.keystore" >> gradle.properties
-            echo "PRINTELYX_RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD" >> gradle.properties
-            echo "PRINTELYX_RELEASE_KEY_ALIAS=$KEY_ALIAS" >> gradle.properties
-            echo "PRINTELYX_RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> gradle.properties
-          else
-            echo "::warning::Release secrets not set - building with the debug key (not shippable). See docs/android/RELEASE_BLOCKERS.md RE-03."
+          cd android && echo "sdk.dir=$ANDROID_HOME" > local.properties && ./gradlew bundleRelease assembleRelease --stacktrace
+
+      - name: Verify release signatures, package and version (fail on debug key or unsigned)
+        env:
+          EXPECT_SIGNING: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'internal' }}
+        run: |
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          test -f "$APK" && test -f "$AAB"
+          echo "== APK badging =="
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | head -2
+          echo "== APK signature =="
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | head -3
+          if "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" 2>/dev/null | grep -q "CN=Android Debug"; then
+            if [ "$EXPECT_SIGNING" = "release" ]; then
+              echo "::error::Release APK is DEBUG-SIGNED on a production tag - refusing."
+              exit 1
+            fi
+            echo "::warning::Internal-testing artifact is debug-signed (expected until the owner configures signing secrets)."
           fi
-          ./gradlew bundleRelease assembleRelease --stacktrace
+          echo "== AAB signature =="
+          jarsigner -verify -strict -verbose:summary "$AAB" | tail -3
+
+      - name: Record build metadata and SHA-256 checksums
+        run: |
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "ref=${GITHUB_REF_NAME}"
+            echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "package=$(grep -m1 applicationId android/app/build.gradle | tr -d ' ')"
+            echo "$(cat build-metadata.txt)"
+          } > android/app/build/outputs/build-metadata.txt
+          cd android/app/build/outputs
+          sha256sum apk/debug/*.apk apk/release/*.apk bundle/release/*.aab > checksums.txt
+          cat build-metadata.txt checksums.txt
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
@@ -75,4 +138,6 @@ jobs:
           path: |
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
+            android/app/build/outputs/checksums.txt
+            android/app/build/outputs/build-metadata.txt
           if-no-files-found: error
