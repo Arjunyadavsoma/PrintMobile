@@ -80,6 +80,17 @@ export class ApiClient {
     this.tokenGetter = getter;
   }
 
+  /** Base URL for out-of-band requests (file uploads). */
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  /** Authorization headers for out-of-band requests (file uploads). */
+  async getAuthHeaders(): Promise<Record<string, string>> {
+    const token = this.tokenGetter ? await this.tokenGetter() : null;
+    return token ? {Authorization: `Bearer ${token}`} : {};
+  }
+
   async request<T>(req: ApiRequest): Promise<T> {
     const env = getEnv();
     const headers: Record<string, string> = {

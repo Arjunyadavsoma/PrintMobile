@@ -11,6 +11,10 @@ import {ConsumerStackParamList, ConsumerTabParamList, MAIN_TAB_LABELS} from '../
 import {HomeScreen} from '../../screens/consumer/HomeScreen';
 import {DiscoverScreen} from '../../screens/consumer/DiscoverScreen';
 import {ShopDetailsScreen} from '../../screens/consumer/ShopDetailsScreen';
+import {DocumentUploadScreen} from '../../screens/consumer/DocumentUploadScreen';
+import {PrintConfigurationScreen} from '../../screens/consumer/PrintConfigurationScreen';
+import {DocumentPreviewScreen} from '../../screens/consumer/DocumentPreviewScreen';
+import {PriceSummaryScreen} from '../../screens/consumer/PriceSummaryScreen';
 
 const Stack = createNativeStackNavigator<ConsumerStackParamList>();
 const Tabs = createBottomTabNavigator<ConsumerTabParamList>();
@@ -41,6 +45,10 @@ export function ConsumerStack() {
     <Stack.Navigator screenOptions={{headerShown: false}}>
       <Stack.Screen name="ConsumerTabs" component={ConsumerTabs} />
       <Stack.Screen name="ShopDetails" component={ShopDetailsScreen} />
+      <Stack.Screen name="DocumentUpload" component={DocumentUploadScreen} />
+      <Stack.Screen name="PrintConfiguration" component={PrintConfigurationScreen} />
+      <Stack.Screen name="DocumentPreview" component={DocumentPreviewScreen} />
+      <Stack.Screen name="PriceSummary" component={PriceSummaryScreen} />
     </Stack.Navigator>
   );
 }

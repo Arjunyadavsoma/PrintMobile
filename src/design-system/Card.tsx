@@ -8,7 +8,7 @@ import {useTheme} from './theme';
 export interface CardProps extends ViewProps {
   onPress?: () => void;
   /** Pressed cards get subtle feedback; static cards do not. */
-  elevation?: 'none' | 'low' | 'medium';
+  elevation?: 'none' | 'low' | 'medium' | 'high';
   accessibilityLabel?: string;
   children?: React.ReactNode;
 }

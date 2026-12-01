@@ -23,6 +23,7 @@
     "src/services/registry.ts",
     "src/stores/session.ts",
     "src/stores/discovery.ts",
+    "src/stores/orderDraft.ts",
     "tests/**/*"
   ],
   "exclude": ["node_modules"]

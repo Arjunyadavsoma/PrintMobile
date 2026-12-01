@@ -60,15 +60,20 @@ until the backend review source is confirmed.
 
 | Endpoint | Method | Auth | Request | Response | Status |
 |---|---|---|---|---|---|
-| `/documents` | POST | user | multipart file upload | `Document` | Planned |
-| `/documents/{documentId}` | GET | user | – | `Document` | Planned |
-| `/documents/{documentId}` | DELETE | user | – | `204` | Planned |
+| `/documents` | POST | user | multipart `file` upload | `Document` (`processing`, `pageCount: null`) | Contract (implemented) |
+| `/documents/{documentId}` | GET | user | – | `Document` | Contract (implemented) |
+| `/documents/{documentId}` | DELETE | user | – | `204` | Contract (implemented) |
+
+`Document = { id, fileName, sizeBytes, mimeType, status: uploaded|processing|ready|failed, pageCount: number|null, uploadedAt }`.
+Page counts are server-verified only — the client never estimates.
 
 ## Pricing (Phase 5)
 
 | Endpoint | Method | Auth | Request | Response | Status |
 |---|---|---|---|---|---|
-| `/pricing/quote` | POST | user | quote request (shop, documents, configuration) | server-authoritative `Quote` | Planned |
+| `/pricing/quote` | POST | user | `{ shopId, items: [{ documentId, colorMode, colorRanges, bwRanges, paperSize, sides, copies, orientation, pageRange, instructions? }] }` | server-authoritative `Quote` | Contract (implemented) |
+
+`Quote = { id?, currency, lines: [{label, detail?, amount}], subtotal?, taxes: [...], total }`.
 
 ## Orders and payments (Phase 6–7)
 

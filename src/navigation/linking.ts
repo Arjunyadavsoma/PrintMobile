@@ -15,6 +15,9 @@ export const linking = {
         path: 'consumer',
         screens: {
           ShopDetails: 'shop/:shopId',
+          DocumentUpload: 'shop/:shopId/upload',
+          PrintConfiguration: 'shop/:shopId/configure',
+          PriceSummary: 'shop/:shopId/summary',
         },
       },
     } satisfies Record<string, unknown>,
