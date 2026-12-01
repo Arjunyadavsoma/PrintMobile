@@ -158,3 +158,20 @@ targetSdk 34, compileSdk 35. Release APK/AAB are debug-key signed (RE-03 pending
 Build commit: `44622d2` (tag `v0.14.2`); build commands: `./gradlew assembleDebug`
 then `./gradlew bundleRelease assembleRelease` (exit 0 on GitHub runners).
 Copies + checksums delivered in the workspace `download/` directory.
+
+## 9. Emulator instrumentation — VERIFIED (final)
+
+Three real runs on GitHub-hosted emulators (`android-emulator-tests.yml`, tag
+trigger `emulator-*`):
+
+| Run | Tag | Result | Real cause |
+|---|---|---|---|
+| 46671716623 | emulator-0.14.2 | ❌ failure | emulator boot timeout at 600 s under `-accel off` (no KVM perms) — fixed: KVM permissions step + 1800 s boot timeout (`9b5d05d`) |
+| 46674177562 | emulator-0.14.3 | ❌ failure | instrumentation STARTED PASSING (1/2 tests, 0 failed) but the bare root task `connectedDebugAndroidTest` also built every autolinked library's test APK — `@react-native-community/geolocation`'s packaging failed — fixed: scoped to `:app:connectedDebugAndroidTest` (`1a56e6e`) |
+| **46676337166** | **emulator-0.14.4** | ✅ **success** | **`Starting 2 tests on emulator-5554 - 14` → `Tests 1/2 completed (0 failed)` → `Finished 2 tests` → `BUILD SUCCESSFUL in 11m 11s`** |
+
+Both `AppBootSmokeTest` tests passed on a real API-34 x86_64 emulator, with
+metro running on the host and `adb reverse tcp:8081 tcp:8081`, so the debug
+build loaded its real JavaScript bundle and the RN surface mounted: the app
+boots on a real Android runtime without crashing. (Deliberately NOT claimed:
+SaaS end-to-end flows on the emulator — requires a reachable backend.)
