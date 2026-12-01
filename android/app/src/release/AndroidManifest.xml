@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Phase 15.9 security hardening (release variant only):
+
+  Dependency manifests (react-native-fs and friends) merge legacy
+  WRITE/READ_EXTERNAL_STORAGE and SYSTEM_ALERT_WINDOW permissions into the
+  app. The app never reads/writes external storage itself (scoped RNFS
+  caches only) and the alert-window permission exists solely for the RN
+  DEV overlay — both must not ship in the production build. Debug keeps
+  them: the dev overlay and legacy file paths are debug-only affordances.
+  (Verified in Phase 14 via aapt on the signed release APK: these three
+  extra permissions were present — this overlay removes them at merge time.)
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+</manifest>
