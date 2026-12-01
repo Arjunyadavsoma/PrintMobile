@@ -18,6 +18,7 @@
   "include": [
     "src/config/**/*",
     "src/core/**/*",
+    "src/design-system/status.ts",
     "src/services/api/**/*",
     "tests/**/*"
   ],

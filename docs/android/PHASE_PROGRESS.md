@@ -7,7 +7,8 @@ GitHub Actions runs.
 | Phase | Scope | Commit | Local verification | CI verification | Status |
 |---|---|---|---|---|---|
 | 0 | Repository audit and baseline | `e1c1556` | Repo inspected: 1 file, no code, no tests, no CI | n/a | Complete |
-| 1 | Architecture and engineering foundation | (pending) | `tsc --noEmit` (main + test configs) pass; `eslint` pass; `node --test` 31/31 pass; gradle wrapper + debug keystore + launcher icons generated | android-ci pending on push | In progress |
+| 1 | Architecture and engineering foundation | `5f2fef2` | `tsc --noEmit` (main + test configs) pass; `eslint` pass; `node --test` 31/31 pass; gradle wrapper + debug keystore + launcher icons generated | android-ci pending on push | Complete |
+| 2 | Design system and UI foundation | (pending) | `tsc` pass; `eslint` pass; `node --test` 36/36 pass (status-tone mapping tested) | android-ci pending | In progress |
 
 ## Phase notes
 
@@ -21,3 +22,7 @@ GitHub Actions runs.
   transport doubles; there is no mock data layer in the product).
   Native shell (gradle, manifest, Kotlin activity) committed; native
   build verification deferred to CI by TD-003.
+- **Phase 2** — Design system: tokens, light/dark themes, 26 components
+  with loading/disabled/error/pressed states, pure status-tone mapping
+  (5 new unit tests). `DESIGN_SYSTEM.md` and `SCREEN_SPECIFICATIONS.md`
+  (A1–D6) written.
