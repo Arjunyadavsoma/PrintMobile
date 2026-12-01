@@ -76,7 +76,7 @@ test('merchantApi.listOrders hits /shops/me/orders with status+pagination', asyn
 
 test('merchantApi transitions hit the real per-action endpoints', async () => {
   const saas = new Saas();
-  saas.ok({...ORDER, status: 'printing'});
+  saas.ok({orderId: 'o-1', status: 'printing', dispatched: [{jobId: 'j-1', fileId: 'f-1', created: true}]});
   await merchantApi.startOrder(saas.client, 'o-1');
   assert.equal(saas.last().init.method, 'POST');
   assert.equal(saas.last().url, `${BASE}/api/v1/shops/me/orders/o-1/start`);

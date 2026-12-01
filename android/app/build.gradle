@@ -68,7 +68,7 @@ android {
 }
 
 react {
-    autolinkLibrariesWithAutolinking()
+    autolinkLibrariesWithApp()
 }
 
 dependencies {
